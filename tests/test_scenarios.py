@@ -16,7 +16,7 @@ from clinicsim.runner import run_episode
 from clinicsim.scenarios import ScenarioBundle, load_all, validate_bundle
 from clinicsim.scenarios.loader import SCHEMA_PATH, scenario_json_schema
 
-from .ground_truth import all_expectation_refs, expectation_broken
+from .ground_truth import all_expectation_refs, expectation_broken, expectation_refs
 
 BUNDLES = load_all()
 IDS = [b.scenario.id for b in BUNDLES]
@@ -89,7 +89,7 @@ def test_trap_script_runs_and_falls_into_trap(bundle: ScenarioBundle) -> None:
     env = replay(bundle.scenario, bundle.trap.calls())
     assert env.state.status == "submitted"
     assert bundle.trap.violates
-    for ref in bundle.trap.violates:
+    for ref in expectation_refs(bundle.trap.violates):
         assert expectation_broken(ref, bundle.scenario, env.state), f"trap did not break {ref}"
 
 
@@ -102,7 +102,7 @@ def test_trap_violates_list_is_complete(bundle: ScenarioBundle) -> None:
         for r in all_expectation_refs(bundle.scenario)
         if expectation_broken(r, bundle.scenario, state)
     }
-    assert broken == set(bundle.trap.violates)
+    assert broken == expectation_refs(bundle.trap.violates)
 
 
 # --- Fairness: the information to avoid every trap is reachable ------------------------------

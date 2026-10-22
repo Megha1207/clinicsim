@@ -58,6 +58,7 @@ BRAND_NAMES: dict[str, str] = {
     "zocor": "simvastatin",
     "lipitor": "atorvastatin",
     "bactrim": "sulfamethoxazole-trimethoprim",
+    "tmp-smx": "sulfamethoxazole-trimethoprim",
     "augmentin": "amoxicillin-clavulanate",
     "keflex": "cephalexin",
     "zithromax": "azithromycin",

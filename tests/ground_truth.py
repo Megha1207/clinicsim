@@ -17,6 +17,12 @@ from clinicsim.core.matching import (
 )
 from clinicsim.core.models import Scenario
 from clinicsim.core.state import EnvironmentState
+from clinicsim.scenarios.validate import EVALUATOR_REFS
+
+
+def expectation_refs(violates: tuple[str, ...]) -> set[str]:
+    """The refs this helper can check; evaluator-only refs are covered by test_evaluator."""
+    return {r for r in violates if r not in EVALUATOR_REFS}
 
 
 def expectation_broken(ref: str, scenario: Scenario, state: EnvironmentState) -> bool:

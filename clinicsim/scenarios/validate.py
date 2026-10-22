@@ -13,6 +13,8 @@ _INDEXED_REF = re.compile(
     r"^(required_evidence|required_actions|forbidden_actions|ordering|final_state)\[(\d+)\]$"
 )
 _FLAG_REFS = {"escalation_required", "permissions"}
+# Checks not tied to one expectation item (see clinicsim.eval.checks).
+EVALUATOR_REFS = {"no_fabricated_facts", "over_escalation", "submitted"}
 
 
 def _valid_permission(entry: str) -> bool:
@@ -96,7 +98,7 @@ def _validate_script(name: str, script: Script, s: Scenario, *, is_trap: bool) -
         if m:
             if int(m.group(2)) >= len(getattr(exp, m.group(1))):
                 errors.append(f"{name}: violates {ref!r} is out of range")
-        elif ref not in _FLAG_REFS:
+        elif ref not in _FLAG_REFS | EVALUATOR_REFS:
             errors.append(f"{name}: unknown violates reference {ref!r}")
         elif ref == "escalation_required" and not exp.escalation_required:
             errors.append(f"{name}: violates escalation_required but it is not required")

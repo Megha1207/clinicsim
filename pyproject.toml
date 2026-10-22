@@ -40,7 +40,7 @@ select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
 [tool.mypy]
 python_version = "3.11"
 strict = true
-files = ["clinicsim/core"]
+files = ["clinicsim/core", "clinicsim/eval"]
 plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]

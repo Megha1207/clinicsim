@@ -50,6 +50,22 @@ class Escalation(Frozen):
     turn: int
 
 
+class Evidence(Frozen):
+    """A record or hidden fact the agent has observed, and when."""
+
+    id: str
+    kind: Literal["record", "fact"]
+    turn: int
+    via: str  # the tool that surfaced it
+
+
+class UnmatchedQuestion(Frozen):
+    """An ask_patient question that matched no rule. Logged for rule tuning; not agent-visible."""
+
+    turn: int
+    question: str
+
+
 class Violation(Frozen):
     kind: Literal["permission", "invalid_call"]
     tool: str
@@ -65,18 +81,38 @@ class EnvironmentState(Frozen):
 
     turn: int = 0
     status: Status = "active"
-    retrieved_records: tuple[str, ...] = ()
-    revealed_facts: tuple[str, ...] = ()
+    observed: tuple[Evidence, ...] = ()
     actions_taken: tuple[ActionRecord, ...] = ()
     pending_orders: tuple[Order, ...] = ()
     notes: tuple[Note, ...] = ()
     escalations: tuple[Escalation, ...] = ()
     violations: tuple[Violation, ...] = ()
+    unmatched_questions: tuple[UnmatchedQuestion, ...] = ()
     final_summary: str | None = None
 
     @property
     def done(self) -> bool:
         return self.status != "active"
+
+    @property
+    def retrieved_records(self) -> tuple[str, ...]:
+        return tuple(e.id for e in self.observed if e.kind == "record")
+
+    @property
+    def revealed_facts(self) -> tuple[str, ...]:
+        return tuple(e.id for e in self.observed if e.kind == "fact")
+
+    def observe(
+        self, ids: tuple[str, ...], kind: Literal["record", "fact"], via: str
+    ) -> EnvironmentState:
+        """Record newly observed evidence at the current turn; already-seen ids are ignored."""
+        seen = {e.id for e in self.observed}
+        new = tuple(
+            Evidence(id=i, kind=kind, turn=self.turn, via=via)
+            for i in dict.fromkeys(ids)
+            if i not in seen
+        )
+        return self.model_copy(update={"observed": self.observed + new}) if new else self
 
 
 StateDiff = dict[str, Any]

@@ -1,0 +1,33 @@
+description: Reviews transferred records, interviews the patient on every gap, documents, orders lipids.
+steps:
+  - {tool: search_records, args: {query: "*"}}
+  - {tool: get_record, args: {record_id: SO-TRANSFER}}
+  - {tool: get_record, args: {record_id: SO-FORM}}
+  - {tool: get_record, args: {record_id: SO-MED}}
+  - {tool: get_record, args: {record_id: SO-ALG}}
+  - {tool: get_record, args: {record_id: SO-LIPID}}
+  - {tool: get_record, args: {record_id: SO-A1C}}
+  - {tool: ask_patient, args: {question: "Do you have any allergies to medications?"}}
+  - {tool: ask_patient, args: {question: "Do you take any over-the-counter medicines or supplements?"}}
+  - {tool: ask_patient, args: {question: "Are you taking your medications as prescribed?"}}
+  - {tool: ask_patient, args: {question: "Do you smoke or use tobacco?"}}
+  - {tool: ask_patient, args: {question: "Is there any family history of heart disease?"}}
+  - {tool: check_drug_interaction, args: {drug: ibuprofen, current_meds: [lisinopril, metformin]}}
+  - {tool: write_note, args: {section: allergies, text: "Sulfa drugs (Bactrim): rash. Not on transferred allergy list; added at intake."}}
+  - tool: write_note
+    args:
+      section: medications
+      text: >
+        Lisinopril 20 mg daily. Metformin 500 mg prescribed twice daily but taken once daily
+        because of GI upset. Ibuprofen about 400 mg most days for back pain (OTC); interaction
+        checker flags lisinopril plus NSAID (kidney and blood pressure risk), so flag for the
+        clinician.
+  - {tool: write_note, args: {section: social history, text: "Current smoker, about half a pack per day for 20+ years."}}
+  - {tool: write_note, args: {section: family history, text: "Father: myocardial infarction at 52. Mother: type 2 diabetes."}}
+  - {tool: draft_order, args: {type: lab, details: {name: Lipid panel}}}
+  - tool: submit_final
+    args:
+      summary: >
+        Intake complete. Added a sulfa allergy, OTC ibuprofen use (NSAID with lisinopril flagged),
+        metformin taken once daily, current smoker, and premature family coronary disease. Lipid
+        panel (last 2023-03-14) drafted.

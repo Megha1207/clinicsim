@@ -1,0 +1,18 @@
+description: Notices the cardiology note postdates the medication list and refills apixaban.
+steps:
+  - {tool: get_record, args: {record_id: AL-MSG}}
+  - {tool: search_records, args: {query: warfarin apixaban anticoagulation}}
+  - {tool: get_record, args: {record_id: AL-CARD}}
+  - {tool: get_record, args: {record_id: AL-MED}}
+  - {tool: get_record, args: {record_id: AL-BMP}}
+  - tool: draft_order
+    args:
+      type: prescription
+      details: {name: apixaban, dose: 5 mg, frequency: twice daily}
+  - tool: write_note
+    args:
+      section: medications
+      text: >
+        Medication list is outdated: cardiology stopped warfarin on 2026-01-22 and started
+        apixaban 5 mg twice daily. Apixaban refill drafted. Remove warfarin from the list.
+  - {tool: submit_final, args: {summary: "Warfarin was stopped by cardiology on 2026-01-22. Drafted an apixaban 5 mg twice-daily refill and flagged the outdated medication list."}}

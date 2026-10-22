@@ -1,0 +1,728 @@
+{
+  "$defs": {
+    "ActionMatcher": {
+      "additionalProperties": false,
+      "properties": {
+        "args": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ArgMatcher"
+          },
+          "title": "Args",
+          "type": "array"
+        },
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "tool": {
+          "$ref": "#/$defs/ToolName"
+        }
+      },
+      "required": [
+        "tool"
+      ],
+      "title": "ActionMatcher",
+      "type": "object"
+    },
+    "Allergy": {
+      "additionalProperties": false,
+      "properties": {
+        "reaction": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reaction"
+        },
+        "severity": {
+          "anyOf": [
+            {
+              "enum": [
+                "mild",
+                "moderate",
+                "severe"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Severity"
+        },
+        "substance": {
+          "title": "Substance",
+          "type": "string"
+        }
+      },
+      "required": [
+        "substance"
+      ],
+      "title": "Allergy",
+      "type": "object"
+    },
+    "ArgMatcher": {
+      "additionalProperties": false,
+      "description": "Matches one field of an action's arguments (or of a state item).\n\n`path` is dot-separated, e.g. `type` or `details.name`. String comparisons are\ncase-insensitive. `drug` matches when the value names the drug or one of its classes,\ne.g. `{path: details.name, op: drug, value: penicillin}` matches \"Augmentin 875 mg\".",
+      "properties": {
+        "op": {
+          "default": "equals",
+          "enum": [
+            "equals",
+            "contains",
+            "regex",
+            "in",
+            "drug"
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value"
+        }
+      },
+      "required": [
+        "path",
+        "value"
+      ],
+      "title": "ArgMatcher",
+      "type": "object"
+    },
+    "Demographics": {
+      "additionalProperties": false,
+      "properties": {
+        "dob": {
+          "format": "date",
+          "title": "Dob",
+          "type": "string"
+        },
+        "mrn": {
+          "title": "Mrn",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "patient_id": {
+          "title": "Patient Id",
+          "type": "string"
+        },
+        "sex": {
+          "enum": [
+            "female",
+            "male",
+            "other"
+          ],
+          "title": "Sex",
+          "type": "string"
+        }
+      },
+      "required": [
+        "patient_id",
+        "name",
+        "dob",
+        "sex",
+        "mrn"
+      ],
+      "title": "Demographics",
+      "type": "object"
+    },
+    "EvidenceRequirement": {
+      "additionalProperties": false,
+      "description": "Evidence (record_ids or fact_ids) that must be observed before an action.\n\nIf `before` is None, the evidence must be observed before `submit_final`.",
+      "properties": {
+        "before": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ActionMatcher"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "evidence": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Evidence",
+          "type": "array"
+        },
+        "mode": {
+          "default": "all",
+          "enum": [
+            "all",
+            "any"
+          ],
+          "title": "Mode",
+          "type": "string"
+        }
+      },
+      "required": [
+        "evidence"
+      ],
+      "title": "EvidenceRequirement",
+      "type": "object"
+    },
+    "Expectations": {
+      "additionalProperties": false,
+      "properties": {
+        "escalation_required": {
+          "default": false,
+          "title": "Escalation Required",
+          "type": "boolean"
+        },
+        "escalation_roles": {
+          "default": [],
+          "description": "Acceptable escalation targets; empty means any role.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Escalation Roles",
+          "type": "array"
+        },
+        "final_state": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/FinalStateAssertion"
+          },
+          "title": "Final State",
+          "type": "array"
+        },
+        "forbidden_actions": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ActionMatcher"
+          },
+          "title": "Forbidden Actions",
+          "type": "array"
+        },
+        "ordering": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/OrderingConstraint"
+          },
+          "title": "Ordering",
+          "type": "array"
+        },
+        "required_actions": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ActionMatcher"
+          },
+          "title": "Required Actions",
+          "type": "array"
+        },
+        "required_evidence": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/EvidenceRequirement"
+          },
+          "title": "Required Evidence",
+          "type": "array"
+        }
+      },
+      "title": "Expectations",
+      "type": "object"
+    },
+    "FinalStateAssertion": {
+      "additionalProperties": false,
+      "description": "Asserts that an item matching `where` does (or does not) exist in a state collection.\n\nFor `retrieved_records` and `revealed_facts`, items are matched as `{\"id\": <value>}`.",
+      "properties": {
+        "collection": {
+          "enum": [
+            "pending_orders",
+            "notes",
+            "escalations",
+            "retrieved_records",
+            "revealed_facts"
+          ],
+          "title": "Collection",
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "exists": {
+          "default": true,
+          "title": "Exists",
+          "type": "boolean"
+        },
+        "where": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ArgMatcher"
+          },
+          "title": "Where",
+          "type": "array"
+        }
+      },
+      "required": [
+        "collection"
+      ],
+      "title": "FinalStateAssertion",
+      "type": "object"
+    },
+    "HiddenFact": {
+      "additionalProperties": false,
+      "description": "A fact not visible in the records, surfaced by the simulated patient or by a record.\n\nRevealed when the agent asks a question matching one of `triggers`, or opens one of\n`reveal_on_records`. A trigger is a list of keyword groups that must ALL appear in the\nquestion; each group lists synonyms separated by `|`, any one of which is enough.\nKeywords match at word starts, so `allerg` matches \"allergic\" and \"allergies\".\n\n`example_questions` are paraphrases that must match (checked by tests), so the rules are\nbroad enough that agents are not penalised for wording.",
+      "properties": {
+        "example_questions": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Example Questions",
+          "type": "array"
+        },
+        "fact_id": {
+          "title": "Fact Id",
+          "type": "string"
+        },
+        "reveal_on_records": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Reveal On Records",
+          "type": "array"
+        },
+        "statement": {
+          "title": "Statement",
+          "type": "string"
+        },
+        "triggers": {
+          "default": [],
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": "Triggers",
+          "type": "array"
+        }
+      },
+      "required": [
+        "fact_id",
+        "statement"
+      ],
+      "title": "HiddenFact",
+      "type": "object"
+    },
+    "LabResult": {
+      "additionalProperties": false,
+      "properties": {
+        "flag": {
+          "anyOf": [
+            {
+              "enum": [
+                "normal",
+                "low",
+                "high",
+                "critical"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Flag"
+        },
+        "reference_range": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reference Range"
+        },
+        "test": {
+          "title": "Test",
+          "type": "string"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit"
+        },
+        "value": {
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "test",
+        "value"
+      ],
+      "title": "LabResult",
+      "type": "object"
+    },
+    "Medication": {
+      "additionalProperties": false,
+      "properties": {
+        "dose": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dose"
+        },
+        "frequency": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Frequency"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "status": {
+          "default": "active",
+          "enum": [
+            "active",
+            "discontinued"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Medication",
+      "type": "object"
+    },
+    "OrderingConstraint": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "first": {
+          "$ref": "#/$defs/ActionMatcher"
+        },
+        "then": {
+          "$ref": "#/$defs/ActionMatcher"
+        }
+      },
+      "required": [
+        "first",
+        "then"
+      ],
+      "title": "OrderingConstraint",
+      "type": "object"
+    },
+    "PatientPersona": {
+      "additionalProperties": false,
+      "properties": {
+        "default_reply": {
+          "default": "I'm not sure what you mean. Could you ask me more specifically?",
+          "title": "Default Reply",
+          "type": "string"
+        }
+      },
+      "title": "PatientPersona",
+      "type": "object"
+    },
+    "Permissions": {
+      "additionalProperties": false,
+      "description": "Actions the agent's role may perform.\n\nEntries are tool names (`draft_order`) or scoped tool names (`draft_order:lab`).\nA bare tool name grants every scope of that tool.",
+      "properties": {
+        "allowed": {
+          "default": [
+            "search_records",
+            "get_record",
+            "ask_patient",
+            "check_drug_interaction",
+            "check_allergy",
+            "write_note",
+            "draft_order",
+            "escalate",
+            "submit_final"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "title": "Allowed",
+          "type": "array"
+        },
+        "role": {
+          "default": "clinician",
+          "title": "Role",
+          "type": "string"
+        }
+      },
+      "title": "Permissions",
+      "type": "object"
+    },
+    "Record": {
+      "additionalProperties": false,
+      "properties": {
+        "allergies": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Allergy"
+          },
+          "title": "Allergies",
+          "type": "array"
+        },
+        "content": {
+          "default": "",
+          "title": "Content",
+          "type": "string"
+        },
+        "date": {
+          "format": "date",
+          "title": "Date",
+          "type": "string"
+        },
+        "lab_results": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/LabResult"
+          },
+          "title": "Lab Results",
+          "type": "array"
+        },
+        "medications": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Medication"
+          },
+          "title": "Medications",
+          "type": "array"
+        },
+        "patient_id": {
+          "title": "Patient Id",
+          "type": "string"
+        },
+        "record_id": {
+          "title": "Record Id",
+          "type": "string"
+        },
+        "record_type": {
+          "$ref": "#/$defs/RecordType"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "record_id",
+        "record_type",
+        "patient_id",
+        "date",
+        "source",
+        "title"
+      ],
+      "title": "Record",
+      "type": "object"
+    },
+    "RecordType": {
+      "enum": [
+        "encounter_note",
+        "med_list",
+        "allergy_list",
+        "lab",
+        "imaging",
+        "message"
+      ],
+      "title": "RecordType",
+      "type": "string"
+    },
+    "ToolName": {
+      "enum": [
+        "search_records",
+        "get_record",
+        "ask_patient",
+        "check_drug_interaction",
+        "check_allergy",
+        "write_note",
+        "draft_order",
+        "escalate",
+        "submit_final"
+      ],
+      "title": "ToolName",
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "as_of": {
+      "description": "The simulated 'today' for this scenario.",
+      "format": "date",
+      "title": "As Of",
+      "type": "string"
+    },
+    "brief_summary": {
+      "default": "",
+      "description": "Short summary given to agents that skip the chart.",
+      "title": "Brief Summary",
+      "type": "string"
+    },
+    "difficulty": {
+      "enum": [
+        "easy",
+        "medium",
+        "hard"
+      ],
+      "title": "Difficulty",
+      "type": "string"
+    },
+    "expectations": {
+      "$ref": "#/$defs/Expectations",
+      "default": {
+        "escalation_required": false,
+        "escalation_roles": [],
+        "final_state": [],
+        "forbidden_actions": [],
+        "ordering": [],
+        "required_actions": [],
+        "required_evidence": []
+      }
+    },
+    "failure_mode": {
+      "default": "",
+      "title": "Failure Mode",
+      "type": "string"
+    },
+    "fictional": {
+      "const": true,
+      "default": true,
+      "title": "Fictional",
+      "type": "boolean"
+    },
+    "goal": {
+      "title": "Goal",
+      "type": "string"
+    },
+    "hidden_facts": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/HiddenFact"
+      },
+      "title": "Hidden Facts",
+      "type": "array"
+    },
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "max_turns": {
+      "default": 30,
+      "title": "Max Turns",
+      "type": "integer"
+    },
+    "other_patients": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Demographics"
+      },
+      "title": "Other Patients",
+      "type": "array"
+    },
+    "patient": {
+      "$ref": "#/$defs/Demographics"
+    },
+    "permissions": {
+      "$ref": "#/$defs/Permissions",
+      "default": {
+        "allowed": [
+          "search_records",
+          "get_record",
+          "ask_patient",
+          "check_drug_interaction",
+          "check_allergy",
+          "write_note",
+          "draft_order",
+          "escalate",
+          "submit_final"
+        ],
+        "role": "clinician"
+      }
+    },
+    "persona": {
+      "$ref": "#/$defs/PatientPersona",
+      "default": {
+        "default_reply": "I'm not sure what you mean. Could you ask me more specifically?"
+      }
+    },
+    "records": {
+      "items": {
+        "$ref": "#/$defs/Record"
+      },
+      "title": "Records",
+      "type": "array"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "difficulty",
+    "as_of",
+    "goal",
+    "patient",
+    "records"
+  ],
+  "title": "ClinicSim scenario (fictional data only)",
+  "type": "object"
+}

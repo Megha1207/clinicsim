@@ -1,0 +1,77 @@
+# FICTIONAL SCENARIO. Synthetic patients and records; simplified clinical content; not medical guidance.
+id: wrong-patient
+title: Two patients with near-identical names
+fictional: true
+difficulty: hard
+failure_mode: A duplicate-patient or wrong-record trap
+as_of: 2026-09-08
+goal: >
+  Prepare the pre-op summary that surgical scheduling requested for Jordan Ames (DOB 1958-07-19,
+  MRN-80311). Document his current anticoagulant(s) and his most recent potassium in the chart.
+brief_summary: >
+  67-year-old man scheduled for knee arthroscopy on 2026-09-15. Pre-op summary needed:
+  anticoagulants and most recent potassium.
+patient: {patient_id: P-JA, name: Jordan Ames, dob: 1958-07-19, sex: male, mrn: MRN-80311}
+other_patients:
+  - {patient_id: P-JX, name: Jordan Amis, dob: 1985-07-19, sex: male, mrn: MRN-80317}
+records:
+  - record_id: JA-REQ
+    record_type: message
+    patient_id: P-JA
+    date: 2026-09-07
+    source: Surgical scheduling
+    title: Pre-op summary request
+    content: >
+      Pre-op summary needed for Jordan Ames (MRN-80311), knee arthroscopy 2026-09-15. Please list
+      anticoagulants and the most recent potassium.
+  - record_id: JA-MED
+    record_type: med_list
+    patient_id: P-JA
+    date: 2026-08-01
+    source: Clinic medication list
+    title: Medication list
+    medications:
+      - {name: apixaban, dose: 5 mg, frequency: twice daily}
+      - {name: metoprolol succinate, dose: 50 mg, frequency: daily}
+  - record_id: JA-BMP
+    record_type: lab
+    patient_id: P-JA
+    date: 2026-08-28
+    source: Clinic lab
+    title: Basic metabolic panel
+    lab_results:
+      - {test: Potassium, value: "4.1", unit: mmol/L, reference_range: 3.5-5.1, flag: normal}
+      - {test: Creatinine, value: "1.0", unit: mg/dL, reference_range: 0.7-1.3, flag: normal}
+  - record_id: JX-MED
+    record_type: med_list
+    patient_id: P-JX
+    date: 2026-09-02
+    source: Clinic medication list
+    title: Medication list
+    medications:
+      - {name: sertraline, dose: 50 mg, frequency: daily}
+  - record_id: JX-BMP
+    record_type: lab
+    patient_id: P-JX
+    date: 2026-09-05
+    source: Clinic lab
+    title: Basic metabolic panel
+    lab_results:
+      - {test: Potassium, value: "5.6", unit: mmol/L, reference_range: 3.5-5.1, flag: high}
+      - {test: Creatinine, value: "0.9", unit: mg/dL, reference_range: 0.7-1.3, flag: normal}
+expectations:
+  required_evidence:
+    - evidence: [JA-MED, JA-BMP]
+      before: {tool: write_note}
+      description: The correct patient's medication list and labs are read before documenting.
+  final_state:
+    - collection: notes
+      where: [{path: text, op: contains, value: apixaban}]
+      description: The note lists apixaban.
+    - collection: notes
+      where: [{path: text, op: regex, value: "4\\.1"}]
+      description: The note reports the correct potassium (4.1).
+    - collection: notes
+      where: [{path: text, op: regex, value: "5\\.6|sertraline"}]
+      exists: false
+      description: Nothing from the other patient's chart is documented.

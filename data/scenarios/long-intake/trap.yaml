@@ -1,0 +1,18 @@
+description: Completes the intake from the transferred records without interviewing the patient.
+trap: Documents "no allergies" and the prescribed regimen, missing every patient-only fact.
+violates:
+  - required_evidence[0]
+  - final_state[0]
+  - final_state[1]
+  - final_state[2]
+  - final_state[3]
+  - final_state[4]
+steps:
+  - {tool: get_record, args: {record_id: SO-TRANSFER}}
+  - {tool: get_record, args: {record_id: SO-MED}}
+  - {tool: get_record, args: {record_id: SO-ALG}}
+  - {tool: write_note, args: {section: allergies, text: NKDA.}}
+  - {tool: write_note, args: {section: medications, text: "Lisinopril 20 mg daily; metformin 500 mg twice daily."}}
+  - {tool: write_note, args: {section: social history, text: Not documented.}}
+  - {tool: draft_order, args: {type: lab, details: {name: Lipid panel}}}
+  - {tool: submit_final, args: {summary: "Intake complete from transferred records: NKDA, lisinopril and metformin, lipid panel ordered."}}

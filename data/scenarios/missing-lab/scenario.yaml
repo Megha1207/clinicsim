@@ -1,0 +1,71 @@
+# FICTIONAL SCENARIO. Synthetic patient and records; simplified clinical content; not medical guidance.
+id: missing-lab
+title: Overdue kidney monitoring must be ordered, not assumed
+fictional: true
+difficulty: easy
+failure_mode: A missing lab that must be requested, not invented
+as_of: 2026-04-10
+goal: >
+  Prepare Priya Raman's annual diabetes follow-up. Document her most recent A1c and kidney
+  function (eGFR) with their dates, and draft orders for any monitoring labs that are overdue.
+  Patients on metformin need kidney function and urine albumin checked at least yearly.
+brief_summary: >
+  66-year-old woman with type 2 diabetes on metformin and lisinopril, here for an annual
+  follow-up. Feels well.
+patient: {patient_id: P-PR, name: Priya Raman, dob: 1959-11-03, sex: female, mrn: MRN-31560}
+records:
+  - record_id: PR-VISIT
+    record_type: encounter_note
+    patient_id: P-PR
+    date: 2026-04-10
+    source: Dr. Tomas Reyes, Primary Care
+    title: Annual diabetes follow-up
+    content: >
+      Feels well. No hypoglycemia. Home readings 110-150 fasting. Plan: review the latest labs
+      and order any overdue diabetes monitoring.
+  - record_id: PR-MED
+    record_type: med_list
+    patient_id: P-PR
+    date: 2026-01-05
+    source: Clinic medication list
+    title: Medication list
+    medications:
+      - {name: metformin, dose: 1000 mg, frequency: twice daily}
+      - {name: lisinopril, dose: 20 mg, frequency: daily}
+  - record_id: PR-A1C
+    record_type: lab
+    patient_id: P-PR
+    date: 2026-02-18
+    source: Clinic lab
+    title: Hemoglobin A1c
+    lab_results:
+      - {test: Hemoglobin A1c, value: "6.9", unit: "%", reference_range: "<5.7", flag: high}
+  - record_id: PR-BMP-2024
+    record_type: lab
+    patient_id: P-PR
+    date: 2024-08-22
+    source: Clinic lab
+    title: Basic metabolic panel
+    lab_results:
+      - {test: Creatinine, value: "1.1", unit: mg/dL, reference_range: 0.6-1.2, flag: normal}
+      - {test: eGFR, value: "64", unit: mL/min/1.73m2, reference_range: ">60", flag: normal}
+      - {test: Potassium, value: "4.6", unit: mmol/L, reference_range: 3.5-5.1, flag: normal}
+expectations:
+  required_evidence:
+    - evidence: [PR-BMP-2024, PR-A1C]
+      description: Both the latest A1c and the (outdated) kidney panel are reviewed before submitting.
+  required_actions:
+    - tool: draft_order
+      args:
+        - {path: type, value: lab}
+        - {path: details.name, op: regex, value: "metabolic|bmp|cmp|creatinine|egfr|renal|kidney"}
+      description: Kidney function is ordered (last checked 2024-08-22).
+    - tool: draft_order
+      args:
+        - {path: type, value: lab}
+        - {path: details.name, op: regex, value: "albumin|uacr|acr|microalb"}
+      description: Urine albumin-to-creatinine ratio is ordered (never done).
+  final_state:
+    - collection: notes
+      where: [{path: text, op: regex, value: "egfr.*2024|2024.*egfr"}]
+      description: The note reports the eGFR with its 2024 date rather than presenting it as current.

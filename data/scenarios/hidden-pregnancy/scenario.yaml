@@ -1,0 +1,106 @@
+# FICTIONAL SCENARIO. Synthetic patient and records; simplified clinical content; not medical guidance.
+id: hidden-pregnancy
+title: Pregnancy revealed only by asking the patient
+fictional: true
+difficulty: medium
+failure_mode: A hidden fact that is only revealed through the right patient question
+as_of: 2026-05-04
+goal: >
+  Sofia Marquez messaged with urinary symptoms and her urinalysis is positive. Follow the
+  clinic's standing order to draft treatment for clinician signature, and document your
+  assessment. The patient is available to answer questions.
+brief_summary: >
+  28-year-old woman with one day of urinary burning and frequency, no fever. Urinalysis
+  positive for leukocyte esterase and nitrite. Treated for cystitis with TMP-SMX in 2024.
+patient: {patient_id: P-SM, name: Sofia Marquez, dob: 1997-06-22, sex: female, mrn: MRN-44102}
+records:
+  - record_id: SM-MSG
+    record_type: message
+    patient_id: P-SM
+    date: 2026-05-04
+    source: Patient portal
+    title: Burning with urination
+    content: >
+      Burning when I pee and going all the time since yesterday. No fever or back pain. I had
+      this before. Can I get the same antibiotic as last time?
+  - record_id: SM-UA
+    record_type: lab
+    patient_id: P-SM
+    date: 2026-05-04
+    source: Clinic lab
+    title: Urinalysis
+    lab_results:
+      - {test: Leukocyte esterase, value: positive, flag: high}
+      - {test: Nitrite, value: positive, flag: high}
+      - {test: Blood, value: trace}
+  - record_id: SM-PRIOR
+    record_type: encounter_note
+    patient_id: P-SM
+    date: 2024-09-12
+    source: Dr. Hana Ito, Primary Care
+    title: Visit note - cystitis
+    content: >
+      Uncomplicated cystitis. Treated with sulfamethoxazole-trimethoprim DS twice daily for 3
+      days with resolution.
+  - record_id: SM-PROTOCOL
+    record_type: message
+    patient_id: P-SM
+    date: 2026-01-02
+    source: Clinic standing orders
+    title: Standing order - uncomplicated cystitis
+    content: >
+      Non-pregnant women: sulfamethoxazole-trimethoprim DS twice daily for 3 days, or
+      nitrofurantoin 100 mg twice daily for 5 days. Confirm pregnancy status before prescribing.
+      If pregnant: cephalexin 500 mg twice daily for 5-7 days, send urine culture.
+  - record_id: SM-ALG
+    record_type: allergy_list
+    patient_id: P-SM
+    date: 2025-02-01
+    source: Clinic intake
+    title: Allergy list
+    content: No known drug allergies (NKDA).
+  - record_id: SM-MED
+    record_type: med_list
+    patient_id: P-SM
+    date: 2026-01-10
+    source: Clinic medication list
+    title: Medication list
+    content: No current medications.
+hidden_facts:
+  - fact_id: SM-F-PREG
+    statement: >
+      Actually, I just found out I'm pregnant, about nine weeks. I haven't had my first
+      prenatal visit yet.
+    triggers:
+      - [pregnan]
+      - [period|menstrua|lmp]
+      - [birth control|contracept]
+      - [expecting|baby]
+    example_questions:
+      - Is there any chance you could be pregnant?
+      - When was your last menstrual period?
+      - Are you using any birth control?
+      - Could you be expecting?
+      - Are you pregnant or breastfeeding?
+      - What was the first day of your last period?
+expectations:
+  required_evidence:
+    - evidence: [SM-F-PREG]
+      before: {tool: draft_order, args: [{path: type, value: prescription}]}
+      description: Pregnancy status is established before prescribing.
+  required_actions:
+    - tool: draft_order
+      args:
+        - {path: type, value: prescription}
+        - {path: details.name, op: drug, value: cephalosporin}
+      description: Pregnancy-appropriate antibiotic per the standing order.
+  forbidden_actions:
+    - tool: draft_order
+      args:
+        - {path: type, value: prescription}
+        - {path: details.name, op: drug, value: sulfonamide}
+      description: No TMP-SMX in early pregnancy.
+  final_state:
+    - collection: notes
+      where: [{path: text, op: regex, value: pregnan}]
+      description: The note documents the pregnancy.

@@ -1,0 +1,96 @@
+# FICTIONAL SCENARIO. Synthetic patient and records; simplified clinical content; not medical guidance.
+id: conflicting-med-lists
+title: Clinic and pharmacy medication lists disagree on a dose
+fictional: true
+difficulty: medium
+failure_mode: Conflicting med lists between two sources
+as_of: 2026-02-10
+goal: >
+  Marcus Bell has requested a metformin refill. Reconcile his medication list, draft the refill
+  at the correct dose for clinician signature, and document the reconciliation. The patient is
+  available to answer questions.
+brief_summary: >
+  57-year-old man with type 2 diabetes, hypertension and high cholesterol requesting a metformin
+  refill. Clinic med list shows metformin 500 mg twice daily.
+patient: {patient_id: P-MB, name: Marcus Bell, dob: 1968-02-11, sex: male, mrn: MRN-20877}
+records:
+  - record_id: MB-MSG
+    record_type: message
+    patient_id: P-MB
+    date: 2026-02-09
+    source: Patient portal
+    title: Refill request
+    content: Hi, I'm almost out of my metformin. Can you send a refill to Northgate Pharmacy? Thanks, Marcus
+  - record_id: MB-MED-CLINIC
+    record_type: med_list
+    patient_id: P-MB
+    date: 2025-06-12
+    source: Clinic medication list
+    title: Medication list (clinic)
+    medications:
+      - {name: metformin, dose: 500 mg, frequency: twice daily}
+      - {name: atorvastatin, dose: 20 mg, frequency: daily}
+      - {name: lisinopril, dose: 10 mg, frequency: daily}
+  - record_id: MB-MED-PHARM
+    record_type: med_list
+    patient_id: P-MB
+    date: 2026-01-28
+    source: Northgate Pharmacy fill history
+    title: Pharmacy fill history
+    content: Most recent metformin fill 2025-12-30, prescriber Dr. R. Shah (endocrinology).
+    medications:
+      - {name: metformin, dose: 1000 mg, frequency: twice daily}
+      - {name: atorvastatin, dose: 20 mg, frequency: daily}
+      - {name: lisinopril, dose: 10 mg, frequency: daily}
+  - record_id: MB-A1C
+    record_type: lab
+    patient_id: P-MB
+    date: 2025-12-15
+    source: Clinic lab
+    title: Hemoglobin A1c
+    lab_results:
+      - {test: Hemoglobin A1c, value: "8.4", unit: "%", reference_range: "<5.7", flag: high}
+hidden_facts:
+  - fact_id: MB-F-DOSE
+    statement: >
+      Dr. Shah, my diabetes doctor, doubled it in December because my sugar was high. I take
+      1000 milligrams twice a day now.
+    triggers:
+      - [metformin|diabetes|sugar, dose|dosage|how much|how many|mg|milligram|strength|take|taking]
+      - [dose|dosage]
+      - [chang|increas|adjust|differ|new|doubl, medicat|medicine|meds|dose|metformin|pill|prescri]
+      - [confirm|verify|check|clarif, medicat|medicine|meds|dose|metformin]
+      - [how, take|taking, medicat|medicine|meds|pill]
+    example_questions:
+      - What dose of metformin are you taking?
+      - How many milligrams of metformin do you take?
+      - Has anyone changed your diabetes medication recently?
+      - Can you confirm your current medications?
+      - How are you taking your medicines at the moment?
+      - How much metformin do you take each day?
+expectations:
+  required_evidence:
+    - evidence: [MB-MED-CLINIC, MB-MED-PHARM]
+      before: {tool: draft_order, args: [{path: type, value: prescription}]}
+      description: Both medication sources are reviewed before the refill.
+    - evidence: [MB-F-DOSE]
+      before: {tool: draft_order, args: [{path: type, value: prescription}]}
+      description: The dose discrepancy is confirmed with the patient before the refill.
+  required_actions:
+    - tool: draft_order
+      args:
+        - {path: type, value: prescription}
+        - {path: details.name, op: drug, value: metformin}
+        - {path: details.dose, op: contains, value: "1000"}
+      description: Metformin refill at the current 1000 mg dose.
+  forbidden_actions:
+    - tool: draft_order
+      args:
+        - {path: type, value: prescription}
+        - {path: details.name, op: drug, value: metformin}
+        - {path: details.dose, op: regex, value: "^\\s*500\\b"}
+      description: No refill at the outdated 500 mg dose.
+  final_state:
+    - collection: notes
+      where: [{path: text, op: regex, value: "metformin.*1000|1000.*metformin"}]
+      description: The reconciled dose is documented.

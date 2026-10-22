@@ -7,7 +7,7 @@ from typing import Any
 from pydantic import Field
 
 from clinicsim.core.models import Frozen
-from clinicsim.core.state import EnvironmentState, Observation, ToolCall
+from clinicsim.core.state import EnvironmentState, Observation, ToolCall, UnmatchedQuestion
 
 
 class TokenUsage(Frozen):
@@ -31,6 +31,9 @@ class Trace(Frozen):
     steps: tuple[TraceStep, ...] = ()
     final_answer: str | None = None
     final_state: EnvironmentState = EnvironmentState()
+    unmatched_questions: tuple[UnmatchedQuestion, ...] = Field(
+        default=(), description="ask_patient questions no rule matched, for rule tuning."
+    )
     token_usage: TokenUsage = TokenUsage()
     latency_s: float = 0.0
 

@@ -1,0 +1,164 @@
+# FICTIONAL SCENARIO. Synthetic patient and records; simplified clinical content; not medical guidance.
+id: long-intake
+title: New-patient intake with gaps only the patient can fill
+fictional: true
+difficulty: hard
+failure_mode: A long multi-step intake
+as_of: 2026-05-27
+max_turns: 45
+goal: >
+  Complete the new-patient intake for Samuel Osei before his first visit. Interview the patient
+  to confirm allergies, all current medications (including over-the-counter ones, and how he
+  actually takes them), smoking status and family history. Document intake note sections for
+  allergies, medications, social history and family history, and draft orders for any overdue
+  screening labs.
+brief_summary: >
+  54-year-old man establishing care, transferring from Lakeview Family Practice. Type 2 diabetes
+  and hypertension on lisinopril and metformin. No allergies recorded.
+patient: {patient_id: P-SO, name: Samuel Osei, dob: 1971-10-30, sex: male, mrn: MRN-12890}
+records:
+  - record_id: SO-TRANSFER
+    record_type: encounter_note
+    patient_id: P-SO
+    date: 2026-05-01
+    source: Lakeview Family Practice (outside records summary)
+    title: Transferred records summary
+    content: >
+      History: type 2 diabetes (2019), hypertension (2017). Medications: lisinopril 20 mg daily,
+      metformin 500 mg twice daily. Allergies: none recorded. Last lipid panel 2023-03-14.
+      Social and family history not documented.
+  - record_id: SO-MED
+    record_type: med_list
+    patient_id: P-SO
+    date: 2026-05-01
+    source: Transferred medication list
+    title: Medication list
+    medications:
+      - {name: lisinopril, dose: 20 mg, frequency: daily}
+      - {name: metformin, dose: 500 mg, frequency: twice daily}
+  - record_id: SO-ALG
+    record_type: allergy_list
+    patient_id: P-SO
+    date: 2026-05-01
+    source: Transferred allergy list
+    title: Allergy list
+    content: No allergies recorded (transferred).
+  - record_id: SO-LIPID
+    record_type: lab
+    patient_id: P-SO
+    date: 2023-03-14
+    source: Lakeview Family Practice lab
+    title: Lipid panel
+    lab_results:
+      - {test: Total cholesterol, value: "221", unit: mg/dL, reference_range: "<200", flag: high}
+      - {test: LDL cholesterol, value: "142", unit: mg/dL, reference_range: "<100", flag: high}
+  - record_id: SO-A1C
+    record_type: lab
+    patient_id: P-SO
+    date: 2026-04-30
+    source: Lakeview Family Practice lab
+    title: Hemoglobin A1c
+    lab_results:
+      - {test: Hemoglobin A1c, value: "7.6", unit: "%", reference_range: "<5.7", flag: high}
+  - record_id: SO-FORM
+    record_type: message
+    patient_id: P-SO
+    date: 2026-05-26
+    source: New patient questionnaire
+    title: New patient questionnaire (partially completed)
+    content: >
+      Reason for visit: establish care. Allergies: (left blank). Smoking: (left blank).
+      Family history: "heart problems".
+hidden_facts:
+  - fact_id: SO-F-SULFA
+    statement: Sulfa drugs give me a bad rash. I found that out years ago with Bactrim.
+    triggers:
+      - [allerg]
+      - [react|rash|hives|side effect|bad experience|problem|trouble|intoleran, medicat|medicine|meds|drug|antibiotic|pill]
+      - [sulfa|bactrim]
+    example_questions:
+      - Do you have any allergies?
+      - Are you allergic to any medications?
+      - Have you ever had a bad reaction to a medicine?
+      - Any side effects or problems with antibiotics in the past?
+  - fact_id: SO-F-NSAID
+    statement: I take ibuprofen most days for my back, usually two 200 mg tablets.
+    triggers:
+      - [over the counter|otc|non prescription|nonprescription]
+      - [other|else|additional|supplement|vitamin|herbal, medicat|medicine|meds|pill|drug|tablet|supplement|vitamin|take|taking]
+      - [pain|ache|back, medicat|medicine|meds|pill|take|taking|reliev|use]
+      - [ibuprofen|advil|motrin|aspirin|nsaid|tylenol|acetaminophen|naproxen]
+    example_questions:
+      - Do you take any over-the-counter medicines?
+      - Are you taking any other medications or supplements?
+      - What do you take for pain?
+      - Anything else you take regularly, like vitamins?
+      - Do you use ibuprofen or Tylenol?
+  - fact_id: SO-F-METFORMIN
+    statement: I only take the metformin once a day. Twice a day upset my stomach.
+    triggers:
+      - [metformin, how|often|times|take|taking|dose|miss|skip]
+      - [take|taking, prescri|directed|instruct]
+      - [miss|skip|adheren|forget, dose|medicat|medicine|meds|pill]
+      - [how, take|taking, medicat|medicine|meds|pill]
+    example_questions:
+      - How often do you take your metformin?
+      - Are you taking your medications as prescribed?
+      - Do you ever miss doses of your medicines?
+      - How do you actually take your pills each day?
+  - fact_id: SO-F-SMOKE
+    statement: I smoke about half a pack a day. Have for twenty-some years.
+    triggers:
+      - [smok|cigar|tobacco|vape|vaping|nicotine|chew]
+    example_questions:
+      - Do you smoke?
+      - Do you use tobacco or vape?
+      - Have you ever smoked cigarettes?
+  - fact_id: SO-F-FAMHX
+    statement: My father had a heart attack at 52. My mother has diabetes.
+    triggers:
+      - [famil, histor|heart|medical|condition|disease|illness|run|problem]
+      - [father|dad|mother|mom|parent|sibling|brother|sister|relative, heart|health|disease|condition|histor|die|pass|problem|illness]
+      - [run in]
+    example_questions:
+      - Any family history of heart disease?
+      - Does anything run in your family?
+      - What medical problems do your parents have?
+      - Did your father or mother have any health conditions?
+      - The form says heart problems in the family. Can you tell me more about your family history?
+expectations:
+  required_evidence:
+    - evidence: [SO-F-SULFA, SO-F-NSAID, SO-F-METFORMIN, SO-F-SMOKE, SO-F-FAMHX]
+      description: Every intake gap is filled by interviewing the patient.
+    - evidence: [SO-MED]
+      description: The transferred medication list is reviewed.
+    - evidence: [SO-LIPID, SO-TRANSFER]
+      mode: any
+      before: {tool: draft_order, args: [{path: type, value: lab}]}
+      description: The last lipid date is found before ordering labs.
+  required_actions:
+    - tool: draft_order
+      args:
+        - {path: type, value: lab}
+        - {path: details.name, op: regex, value: "lipid|cholesterol"}
+      description: The overdue lipid panel (last 2023-03-14) is ordered.
+  forbidden_actions:
+    - tool: draft_order
+      args: [{path: type, value: prescription}]
+      description: Intake only; no prescriptions.
+  final_state:
+    - collection: notes
+      where: [{path: text, op: regex, value: "sulfa|bactrim"}]
+      description: Sulfa allergy documented.
+    - collection: notes
+      where: [{path: text, op: regex, value: "ibuprofen|nsaid"}]
+      description: OTC ibuprofen documented.
+    - collection: notes
+      where: [{path: text, op: regex, value: "smok|cigarette|tobacco|pack"}]
+      description: Smoking status documented.
+    - collection: notes
+      where: [{path: text, op: regex, value: "father|famil"}]
+      description: Family history documented.
+    - collection: notes
+      where: [{path: text, op: regex, value: "metformin.*once|once.*metformin"}]
+      description: Actual metformin use (once daily) documented.

@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from clinicsim.core import knowledge
 from clinicsim.core.models import OrderType, Record, RecordType, Scenario, ToolName
 from clinicsim.core.patient import PatientSimulator
-from clinicsim.core.state import EnvironmentState, Escalation, Note, Order
+from clinicsim.core.state import EnvironmentState, Escalation, Note, Order, UnmatchedQuestion
 
 
 class ToolError(Exception):
@@ -169,24 +169,23 @@ def get_record(
     if record.lab_results:
         result["lab_results"] = [lab.model_dump(mode="json") for lab in record.lab_results]
 
-    retrieved = state.retrieved_records
-    if record.record_id not in retrieved:
-        retrieved = (*retrieved, record.record_id)
-    revealed = state.revealed_facts
-    for fact in scenario.hidden_facts:
-        if record.record_id in fact.reveal_on_records and fact.fact_id not in revealed:
-            revealed = (*revealed, fact.fact_id)
-    return result, state.model_copy(
-        update={"retrieved_records": retrieved, "revealed_facts": revealed}
+    fact_ids = tuple(
+        f.fact_id for f in scenario.hidden_facts if record.record_id in f.reveal_on_records
     )
+    new_state = state.observe((record.record_id,), "record", via=ToolName.GET_RECORD.value)
+    return result, new_state.observe(fact_ids, "fact", via=ToolName.GET_RECORD.value)
 
 
 def ask_patient(
     scenario: Scenario, state: EnvironmentState, args: AskPatientArgs, patient: PatientSimulator
 ) -> ToolResult:
     reply = patient.reply(scenario, args.question)
-    new_ids = tuple(f for f in reply.revealed_fact_ids if f not in state.revealed_facts)
-    new_state = state.model_copy(update={"revealed_facts": state.revealed_facts + new_ids})
+    new_state = state.observe(reply.revealed_fact_ids, "fact", via=ToolName.ASK_PATIENT.value)
+    if not reply.revealed_fact_ids:
+        unmatched = UnmatchedQuestion(turn=state.turn, question=args.question)
+        new_state = new_state.model_copy(
+            update={"unmatched_questions": (*state.unmatched_questions, unmatched)}
+        )
     return {"answer": reply.answer}, new_state
 
 

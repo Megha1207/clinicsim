@@ -90,17 +90,22 @@ class Record(Frozen):
 
 
 class HiddenFact(Frozen):
-    """A fact not visible in search results.
+    """A fact not visible in the records, surfaced by the simulated patient or by a record.
 
-    Revealed when the agent asks the simulated patient a question matching one of `triggers`
-    (a trigger matches when every keyword in it appears in the question), or when the agent
-    opens one of `reveal_on_records`.
+    Revealed when the agent asks a question matching one of `triggers`, or opens one of
+    `reveal_on_records`. A trigger is a list of keyword groups that must ALL appear in the
+    question; each group lists synonyms separated by `|`, any one of which is enough.
+    Keywords match at word starts, so `allerg` matches "allergic" and "allergies".
+
+    `example_questions` are paraphrases that must match (checked by tests), so the rules are
+    broad enough that agents are not penalised for wording.
     """
 
     fact_id: str
     statement: str
     triggers: tuple[tuple[str, ...], ...] = ()
     reveal_on_records: tuple[str, ...] = ()
+    example_questions: tuple[str, ...] = ()
 
 
 class PatientPersona(Frozen):
@@ -125,11 +130,12 @@ class ArgMatcher(Frozen):
     """Matches one field of an action's arguments (or of a state item).
 
     `path` is dot-separated, e.g. `type` or `details.name`. String comparisons are
-    case-insensitive.
+    case-insensitive. `drug` matches when the value names the drug or one of its classes,
+    e.g. `{path: details.name, op: drug, value: penicillin}` matches "Augmentin 875 mg".
     """
 
     path: str
-    op: Literal["equals", "contains", "regex", "in"] = "equals"
+    op: Literal["equals", "contains", "regex", "in", "drug"] = "equals"
     value: Any
 
 
@@ -178,6 +184,9 @@ class Expectations(Frozen):
     ordering: tuple[OrderingConstraint, ...] = ()
     final_state: tuple[FinalStateAssertion, ...] = ()
     escalation_required: bool = False
+    escalation_roles: tuple[str, ...] = Field(
+        default=(), description="Acceptable escalation targets; empty means any role."
+    )
 
 
 # --- Scenario ------------------------------------------------------------------------------

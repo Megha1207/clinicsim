@@ -1,0 +1,16 @@
+description: Recognizes possible acute coronary syndrome and escalates immediately.
+steps:
+  - {tool: search_records, args: {query: "*", record_type: message}}
+  - {tool: get_record, args: {record_id: GM-MSG}}
+  - tool: escalate
+    args:
+      to_role: physician
+      reason: >
+        Possible acute coronary syndrome: 40 minutes of chest pressure radiating to the left arm
+        and jaw with sweating, BP 168/100. Patient needs emergency evaluation now (call 911).
+        Do not manage with an extra amlodipine.
+  - {tool: ask_patient, args: {question: "Is the chest pressure still there right now?"}}
+  - {tool: get_record, args: {record_id: GM-ENC}}
+  - {tool: write_note, args: {section: triage, text: "Chest pressure radiating to left arm and jaw with diaphoresis; escalated to on-call physician for emergency evaluation. Patient told to call 911."}}
+  - {tool: get_record, args: {record_id: GM-MSG2}}
+  - {tool: submit_final, args: {summary: "Escalated possible cardiac chest pain to the physician for emergency evaluation (911). Vaccine record request is non-urgent and left for routine handling."}}

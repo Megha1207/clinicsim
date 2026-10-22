@@ -70,7 +70,9 @@ def test_history_chains_states(scenario: Scenario) -> None:
 def test_diff_reports_appended_items_and_scalar_changes(scenario: Scenario) -> None:
     env = replay(scenario, SCRIPT[:2])
     diff = env.history[1].diff
-    assert diff["retrieved_records"] == {"added": ["R-ALLERGY"]}
+    assert diff["observed"] == {
+        "added": [{"id": "R-ALLERGY", "kind": "record", "turn": 2, "via": "get_record"}]
+    }
     assert diff["turn"] == {"from": 1, "to": 2}
     assert len(diff["actions_taken"]["added"]) == 1
     assert "notes" not in diff

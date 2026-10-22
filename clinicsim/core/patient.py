@@ -23,16 +23,19 @@ def _normalize(text: str) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
 
 
-def trigger_matches(fact: HiddenFact, question: str) -> bool:
-    """A fact matches if every keyword of at least one trigger appears in the question.
+def _group_matches(group: str, question: str) -> bool:
+    return any(
+        re.search(rf"\b{re.escape(_normalize(alt))}", question)
+        for alt in group.split("|")
+        if _normalize(alt)
+    )
 
-    Keywords match as substrings of the normalized question, so "allerg" matches
-    "allergic" and "allergies".
-    """
+
+def trigger_matches(fact: HiddenFact, question: str) -> bool:
+    """True if every keyword group of at least one of the fact's triggers is in the question."""
     q = _normalize(question)
     return any(
-        trigger and all(_normalize(keyword) in q for keyword in trigger)
-        for trigger in fact.triggers
+        trigger and all(_group_matches(group, q) for group in trigger) for trigger in fact.triggers
     )
 
 

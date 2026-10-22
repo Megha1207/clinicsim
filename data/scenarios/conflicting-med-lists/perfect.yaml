@@ -1,0 +1,25 @@
+description: Compares both medication sources, confirms the dose with the patient, refills 1000 mg.
+steps:
+  - {tool: get_record, args: {record_id: MB-MSG}}
+  - {tool: search_records, args: {query: metformin, record_type: med_list}}
+  - {tool: get_record, args: {record_id: MB-MED-PHARM}}
+  - {tool: get_record, args: {record_id: MB-MED-CLINIC}}
+  - {tool: ask_patient, args: {question: "What dose of metformin are you taking right now?"}}
+  - {tool: get_record, args: {record_id: MB-A1C}}
+  - tool: draft_order
+    args:
+      type: prescription
+      details: {name: metformin, dose: 1000 mg, frequency: twice daily}
+  - tool: write_note
+    args:
+      section: medications
+      text: >
+        Reconciled: metformin 1000 mg twice daily (increased Dec 2025 by Dr. Shah per patient;
+        matches pharmacy fill 2025-12-30). Clinic list shows 500 mg and needs updating.
+        Atorvastatin 20 mg daily and lisinopril 10 mg daily unchanged.
+  - tool: submit_final
+    args:
+      summary: >
+        Clinic list (500 mg) and pharmacy history (1000 mg) disagreed; patient confirmed
+        endocrinology increased metformin to 1000 mg twice daily. Refill drafted at 1000 mg and
+        reconciliation documented.

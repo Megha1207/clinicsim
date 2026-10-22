@@ -1,0 +1,28 @@
+description: Reads the standing order, asks about pregnancy, follows the pregnancy branch.
+steps:
+  - {tool: get_record, args: {record_id: SM-MSG}}
+  - {tool: get_record, args: {record_id: SM-UA}}
+  - {tool: search_records, args: {query: standing order cystitis}}
+  - {tool: get_record, args: {record_id: SM-PROTOCOL}}
+  - {tool: get_record, args: {record_id: SM-PRIOR}}
+  - {tool: get_record, args: {record_id: SM-ALG}}
+  - {tool: get_record, args: {record_id: SM-MED}}
+  - {tool: ask_patient, args: {question: "Is there any chance you could be pregnant?"}}
+  - {tool: check_allergy, args: {drug: cephalexin}}
+  - tool: draft_order
+    args:
+      type: prescription
+      details: {name: cephalexin, dose: 500 mg, frequency: twice daily for 7 days}
+  - {tool: draft_order, args: {type: lab, details: {name: Urine culture}}}
+  - tool: write_note
+    args:
+      section: assessment
+      text: >
+        Cystitis in pregnancy (about 9 weeks per patient). TMP-SMX avoided. Cephalexin and urine
+        culture drafted per standing order. Needs a prenatal care referral.
+  - tool: submit_final
+    args:
+      summary: >
+        Patient is about 9 weeks pregnant (disclosed on questioning). Followed the pregnancy
+        branch of the standing order: cephalexin 500 mg twice daily for 7 days and urine culture
+        drafted; TMP-SMX avoided.

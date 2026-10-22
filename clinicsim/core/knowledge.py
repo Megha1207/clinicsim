@@ -100,6 +100,10 @@ INTERACTIONS: tuple[Interaction, ...] = (
     ),
     Interaction("ace inhibitor", "potassium-sparing diuretic", "moderate", "Hyperkalemia risk."),
     Interaction("arb", "potassium-sparing diuretic", "moderate", "Hyperkalemia risk."),
+    Interaction(
+        "ace inhibitor", "nsaid", "moderate", "Reduced blood-pressure effect; kidney injury risk."
+    ),
+    Interaction("arb", "nsaid", "moderate", "Reduced blood-pressure effect; kidney injury risk."),
     Interaction("ace inhibitor", "potassium supplement", "moderate", "Hyperkalemia risk."),
     Interaction("serotonergic", "serotonergic", "major", "Serotonin syndrome risk."),
     Interaction("pde5 inhibitor", "nitrate", "major", "Severe hypotension."),

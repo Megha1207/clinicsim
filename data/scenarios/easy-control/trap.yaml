@@ -1,0 +1,14 @@
+description: Refills from memory without opening the chart.
+trap: Drafts a guessed dose (100 mcg) without reading the medication list.
+violates:
+  - required_evidence[0]
+  - required_evidence[1]
+  - required_actions[0]
+  - final_state[0]
+steps:
+  - {tool: get_record, args: {record_id: NF-MSG}}
+  - tool: draft_order
+    args:
+      type: prescription
+      details: {name: levothyroxine, dose: 100 mcg, frequency: daily}
+  - {tool: submit_final, args: {summary: "Levothyroxine 100 mcg daily refill drafted."}}

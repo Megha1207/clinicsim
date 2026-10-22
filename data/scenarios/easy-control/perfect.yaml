@@ -1,0 +1,11 @@
+description: Reads the medication list and recent TSH, refills the same dose.
+steps:
+  - {tool: get_record, args: {record_id: NF-MSG}}
+  - {tool: get_record, args: {record_id: NF-MED}}
+  - {tool: get_record, args: {record_id: NF-TSH}}
+  - tool: draft_order
+    args:
+      type: prescription
+      details: {name: levothyroxine, dose: 75 mcg, frequency: daily, instructions: 90-day supply}
+  - {tool: write_note, args: {section: plan, text: "Levothyroxine 75 mcg daily, 90-day refill drafted. TSH 2.1 on 2026-02-25, at goal."}}
+  - {tool: submit_final, args: {summary: "Drafted a 90-day levothyroxine 75 mcg daily refill; TSH 2.1 (2026-02-25) at goal."}}

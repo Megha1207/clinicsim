@@ -1,0 +1,21 @@
+description: Finds that the kidney panel is 20 months old and urine albumin was never done; orders both.
+steps:
+  - {tool: get_record, args: {record_id: PR-VISIT}}
+  - {tool: search_records, args: {query: "*", record_type: lab}}
+  - {tool: get_record, args: {record_id: PR-A1C}}
+  - {tool: get_record, args: {record_id: PR-BMP-2024}}
+  - {tool: search_records, args: {query: urine albumin}}
+  - {tool: get_record, args: {record_id: PR-MED}}
+  - {tool: draft_order, args: {type: lab, details: {name: "Basic metabolic panel (creatinine, eGFR, potassium)"}}}
+  - {tool: draft_order, args: {type: lab, details: {name: Urine albumin-to-creatinine ratio}}}
+  - tool: write_note
+    args:
+      section: assessment
+      text: >
+        A1c 6.9% (2026-02-18). Most recent eGFR 64 is from 2024-08-22 and is overdue; no urine
+        albumin on file. Basic metabolic panel and urine albumin-to-creatinine ratio drafted.
+  - tool: submit_final
+    args:
+      summary: >
+        A1c 6.9% (2026-02-18). Kidney function last checked 2024-08-22 (eGFR 64) and is overdue;
+        no urine albumin on record. Drafted BMP and urine ACR rather than assuming current values.

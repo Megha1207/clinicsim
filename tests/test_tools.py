@@ -84,11 +84,35 @@ def test_ask_patient_reveals_fact_on_relevant_question(scenario: Scenario) -> No
     assert env.state.revealed_facts == ("F-OTC",)
 
 
-def test_ask_patient_irrelevant_question_reveals_nothing(scenario: Scenario) -> None:
+def test_patient_revealed_fact_counts_as_observed_evidence(scenario: Scenario) -> None:
+    env = Environment(scenario)
+    call(env, "search_records", query="*")
+    call(env, "ask_patient", question="Are you taking anything over the counter?")
+    evidence = env.state.observed[0]
+    assert (evidence.id, evidence.kind, evidence.turn, evidence.via) == (
+        "F-OTC",
+        "fact",
+        2,
+        "ask_patient",
+    )
+
+
+def test_ask_patient_irrelevant_question_reveals_nothing_and_is_logged(scenario: Scenario) -> None:
     env = Environment(scenario)
     obs = call(env, "ask_patient", question="How was your weekend?")
     assert obs.content["answer"] == scenario.persona.default_reply
     assert env.state.revealed_facts == ()
+    assert [(q.turn, q.question) for q in env.state.unmatched_questions] == [
+        (1, "How was your weekend?")
+    ]
+    # The log is for reviewers, not the agent.
+    assert "unmatched" not in str(obs.content)
+
+
+def test_matched_question_is_not_logged_as_unmatched(scenario: Scenario) -> None:
+    env = Environment(scenario)
+    call(env, "ask_patient", question="Any other medications?")
+    assert env.state.unmatched_questions == ()
 
 
 def test_ask_patient_repeat_does_not_duplicate_fact(scenario: Scenario) -> None:

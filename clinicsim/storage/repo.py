@@ -8,7 +8,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import Engine
+from sqlalchemy import Engine, inspect, text
 from sqlmodel import Session, SQLModel, col, create_engine, delete, select
 
 from clinicsim.core.models import Scenario
@@ -16,6 +16,7 @@ from clinicsim.core.state import EnvironmentState, Observation, ToolCall, Unmatc
 from clinicsim.core.trace import TokenUsage, Trace, TraceStep
 from clinicsim.eval import EvaluationResult, JudgeResult, evaluate
 from clinicsim.eval.models import EVALUATOR_VERSION
+from clinicsim.llm.errors import clean_error
 from clinicsim.storage.tables import (
     CheckResultRow,
     EvaluationRow,
@@ -32,7 +33,33 @@ def make_engine(url: str) -> Engine:
     connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
     engine = create_engine(url, connect_args=connect_args)
     SQLModel.metadata.create_all(engine)
+    _add_missing_columns(engine)
     return engine
+
+
+def _add_missing_columns(engine: Engine) -> None:
+    """Add columns introduced after a database was created. Only nullable columns are added
+    this way; anything else needs a real migration and fails loudly."""
+    inspector = inspect(engine)
+    with engine.begin() as conn:
+        for table in SQLModel.metadata.sorted_tables:
+            present = {c["name"] for c in inspector.get_columns(table.name)}
+            for column in table.columns:
+                if column.name in present:
+                    continue
+                if not column.nullable:
+                    raise RuntimeError(
+                        f"database is missing non-nullable column {table.name}.{column.name}"
+                    )
+                kind = column.type.compile(engine.dialect)
+                conn.execute(text(f'ALTER TABLE {table.name} ADD COLUMN "{column.name}" {kind}'))
+                if column.index:
+                    conn.execute(
+                        text(
+                            f"CREATE INDEX IF NOT EXISTS ix_{table.name}_{column.name} "
+                            f'ON {table.name} ("{column.name}")'
+                        )
+                    )
 
 
 def _dumps(value: Any) -> str:
@@ -84,6 +111,7 @@ def create_experiment(
     judge_id: str | None = None,
     settings: dict[str, dict[str, str]] | None = None,
     max_cost_usd: float | None = None,
+    config_key: str | None = None,
 ) -> int:
     row = ExperimentRow(
         name=name,
@@ -93,6 +121,7 @@ def create_experiment(
         judge_id=judge_id,
         settings_json=_dumps(settings or {}),
         max_cost_usd=max_cost_usd,
+        config_key=config_key,
     )
     session.add(row)
     session.commit()
@@ -100,12 +129,37 @@ def create_experiment(
     return row.id
 
 
+def find_experiment(session: Session, config_key: str) -> ExperimentRow | None:
+    """The most recent experiment created with this configuration."""
+    return session.exec(
+        select(ExperimentRow)
+        .where(ExperimentRow.config_key == config_key)
+        .order_by(col(ExperimentRow.id).desc())
+    ).first()
+
+
+def reopen_experiment(session: Session, experiment_id: int, *, max_cost_usd: float | None) -> None:
+    """Mark a resumed experiment as running again under this invocation's spending cap."""
+    row = session.get(ExperimentRow, experiment_id)
+    assert row is not None
+    row.status = "running"
+    row.stop_reason = None
+    row.max_cost_usd = max_cost_usd
+    session.add(row)
+    session.commit()
+
+
 def finish_experiment(
-    session: Session, experiment_id: int, report_path: str, status: str = "completed"
+    session: Session,
+    experiment_id: int,
+    report_path: str,
+    status: str = "completed",
+    stop_reason: str | None = None,
 ) -> None:
     row = session.get(ExperimentRow, experiment_id)
     assert row is not None
     row.status = status
+    row.stop_reason = stop_reason
     row.report_path = report_path
     session.add(row)
     session.commit()
@@ -128,8 +182,13 @@ def save_run(
     error: str | None = None,
     experiment_id: int | None = None,
     reference_steps: int | None = None,
+    supersedes: int | None = None,
 ) -> int:
-    """Store one run. `trace` is None for infra errors and for runs cut off by the budget."""
+    """Store one run. `trace` is None for infra errors and for runs cut off by the budget.
+
+    `supersedes` is the earlier attempt (infra_error or incomplete) this run retries; it is
+    kept, marked as superseded, in the same transaction.
+    """
     if trace is None and status not in ("infra_error", "incomplete"):
         raise ValueError("a run without a trace must be 'infra_error' or 'incomplete'")
     run = RunRow(
@@ -142,7 +201,7 @@ def save_run(
         repeat=repeat,
         status="completed" if trace is not None else str(status),
         error_kind=error_kind,
-        error=error,
+        error=clean_error(error) if error else error,
         reference_steps=reference_steps,
     )
     if trace is not None:
@@ -173,6 +232,12 @@ def save_run(
                     state_diff_json=_dumps(step.state_diff),
                 )
             )
+    if supersedes is not None:
+        old = get_run(session, supersedes)
+        if old.status == "completed":
+            raise ValueError(f"run {supersedes} completed; only failed runs are retried")
+        old.superseded_by = run.id
+        session.add(old)
     session.commit()
     return run.id
 
@@ -222,9 +287,18 @@ def load_trace(session: Session, run_id: int) -> Trace:
 
 
 def list_runs(
-    session: Session, *, experiment_id: int | None = None, status: str | None = None
+    session: Session,
+    *,
+    experiment_id: int | None = None,
+    status: str | None = None,
+    current: bool | None = None,
 ) -> list[RunRow]:
+    """`current=True`: only runs not superseded by a retry; False: only superseded ones."""
     query = select(RunRow).order_by(col(RunRow.id))
+    if current is True:
+        query = query.where(col(RunRow.superseded_by).is_(None))
+    elif current is False:
+        query = query.where(col(RunRow.superseded_by).is_not(None))
     if experiment_id is not None:
         query = query.where(RunRow.experiment_id == experiment_id)
     if status is not None:

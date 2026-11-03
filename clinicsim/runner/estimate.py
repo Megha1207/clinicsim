@@ -18,7 +18,7 @@ enabled.
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -115,8 +115,13 @@ def estimate(
     k: int,
     *,
     judge_model: str | None = None,
+    runs: Mapping[tuple[str, str], int] | None = None,
 ) -> list[ModelEstimate]:
-    """One estimate per model used by the LLM agents, plus one for the judge if any."""
+    """One estimate per model used by the LLM agents, plus one for the judge if any.
+
+    `runs` gives the number of runs per (agent label, scenario id) when it is not k for
+    every pair, e.g. for the runs a resumed experiment still has to make.
+    """
     by_model: dict[str, ModelEstimate] = {}
     replays = {
         (kind, b.scenario.id): _replay(kind, b)
@@ -130,15 +135,16 @@ def estimate(
         assert spec.model is not None
         est = by_model.setdefault(spec.model, ModelEstimate(spec.model, price_for(spec.model)))
         for b in bundles:
+            n = k if runs is None else runs.get((spec.label, b.scenario.id), 0)
             calls, chars = replays[(spec.kind, b.scenario.id)]
             calls = round(calls * STEP_MARGIN)
             est.add(
-                calls=calls * k,
-                input_tokens=round(chars * STEP_MARGIN / CHARS_PER_TOKEN) * k,
-                output_tokens=calls * OUTPUT_TOKENS_PER_CALL * k,
-                runs=k,
+                calls=calls * n,
+                input_tokens=round(chars * STEP_MARGIN / CHARS_PER_TOKEN) * n,
+                output_tokens=calls * OUTPUT_TOKENS_PER_CALL * n,
+                runs=n,
             )
-            llm_runs += k
+            llm_runs += n
     estimates = list(by_model.values())
     if judge_model and llm_runs:
         judge = ModelEstimate(f"{judge_model} (judge)", price_for(judge_model))

@@ -13,6 +13,7 @@ from clinicsim.llm.base import (
     ToolResults,
     UserText,
 )
+from clinicsim.llm.errors import describe_error, infra_error_kind
 from clinicsim.llm.pacing import RateLimitedChatModel, RateLimits
 
 # Prefixes of model specs. Every endpoint of the `openai_compat` provider has its own prefix.
@@ -94,25 +95,6 @@ def describe_model(spec: str, reasoning_effort: str | None = None) -> dict[str, 
     return settings
 
 
-def infra_error_kind(exc: BaseException) -> str | None:
-    """Classify a provider exception as an infrastructure failure, or None if it is not one.
-
-    Only API errors, timeouts and rate limits count. They are excluded from the metrics;
-    anything else is a bug in the harness and must surface.
-    """
-    import anthropic
-    import openai
-
-    for sdk in (openai, anthropic):
-        if isinstance(exc, sdk.APITimeoutError):
-            return "timeout"
-        if isinstance(exc, sdk.RateLimitError):
-            return "rate_limit"
-        if isinstance(exc, sdk.APIError):
-            return "api_error"
-    return None
-
-
 __all__ = [
     "EFFORT_PROVIDERS",
     "PROVIDERS",
@@ -126,6 +108,7 @@ __all__ = [
     "ToolResult",
     "ToolResults",
     "UserText",
+    "describe_error",
     "describe_model",
     "infra_error_kind",
     "make_chat_model",

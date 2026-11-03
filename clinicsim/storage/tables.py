@@ -42,8 +42,13 @@ class ExperimentRow(SQLModel, table=True):
     judge_id: str | None = None
     # Per model spec (and "judge"): the request settings shown in the report header.
     settings_json: str = "{}"
-    max_cost_usd: float | None = None
-    status: str = "running"  # running | completed | budget_exceeded
+    max_cost_usd: float | None = None  # the cap of the latest invocation
+    # running | completed | budget_exceeded | paused (circuit breaker; resumable)
+    status: str = "running"
+    stop_reason: str | None = None  # why it stopped early, for the report
+    # Hash of everything that defines the runs (agents, efforts, scenario versions, k, seed,
+    # judge, name if given): rerunning the same command finds and resumes this experiment.
+    config_key: str | None = Field(default=None, index=True)
     report_path: str | None = None
     created_at: dt.datetime = Field(default_factory=_now)
 
@@ -64,8 +69,12 @@ class RunRow(SQLModel, table=True):
     # incomplete: not finished because the spending cap was reached; excluded from metrics.
     status: str = "completed"
     end_reason: str | None = None  # submitted | turn_limit | token_limit | refusal | agent_stopped
-    error_kind: str | None = None  # timeout | rate_limit | api_error | budget
-    error: str | None = None
+    # timeout | rate_limit | quota | unavailable | api_error | budget
+    error_kind: str | None = None
+    error: str | None = None  # trimmed and redacted; never headers or keys
+    # Set when a resumed experiment retried this run: the id of the run that replaced it.
+    # Superseded runs are kept for the record but left out of the report's results.
+    superseded_by: int | None = Field(default=None, index=True)
     final_answer: str | None = None
     final_state_json: str = "{}"
     unmatched_questions_json: str = "[]"

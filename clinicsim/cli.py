@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+from collections import Counter
 from pathlib import Path
 from typing import Annotated
 
@@ -24,6 +25,7 @@ from clinicsim.llm import (
 )
 from clinicsim.llm.budget import Budget
 from clinicsim.llm.catalog import model_info
+from clinicsim.runner.experiment import DEFAULT_BREAKER_THRESHOLD, ResumePlan
 from clinicsim.scenarios.loader import (
     SCENARIO_ROOT,
     SCHEMA_PATH,
@@ -71,6 +73,17 @@ def _engine(db: str | None) -> Engine:
     from clinicsim.storage import make_engine
 
     return make_engine(db or config.database_url())
+
+
+def _db_exists(url: str) -> bool:
+    """False only for a SQLite file that does not exist yet (other databases are servers)."""
+    from sqlalchemy.engine import make_url
+
+    parsed = make_url(url)
+    if not parsed.drivername.startswith("sqlite"):
+        return True
+    database = parsed.database
+    return bool(database) and database != ":memory:" and Path(str(database)).exists()
 
 
 def _split(value: str | None) -> list[str]:
@@ -246,13 +259,45 @@ def experiment(
     workers: Annotated[int, typer.Option(min=1, help="Runs executed in parallel.")] = 4,
     rpm: RpmOption = None,
     name: Annotated[str | None, typer.Option(help="Experiment name.")] = None,
+    fresh: Annotated[
+        bool,
+        typer.Option(
+            "--fresh",
+            help="Start a new experiment even if one with the same configuration exists.",
+        ),
+    ] = False,
+    stop_after_outages: Annotated[
+        int,
+        typer.Option(
+            min=1,
+            help="Circuit breaker: pause the experiment after this many consecutive runs of "
+            "one model fail with a 503 or an exhausted quota.",
+        ),
+    ] = DEFAULT_BREAKER_THRESHOLD,
     reports: Annotated[Path | None, typer.Option(help="Report directory.")] = None,
     db: DbOption = None,
 ) -> None:
-    """Run every agent on every scenario k times, then write a markdown report."""
+    """Run every agent on every scenario k times, then write a markdown report.
+
+    Rerunning the same command resumes the latest experiment with the same configuration
+    (agents, models, efforts, scenarios, k, seed, judge, name): completed runs are kept, and
+    runs that ended as infra_error or incomplete are retried. --workers, --rpm and
+    --max-cost may differ between invocations; the cap applies to each invocation's spend.
+    """
     from clinicsim.runner.estimate import describe, estimate, total_cost
-    from clinicsim.runner.experiment import plan_jobs, run_jobs
-    from clinicsim.storage import create_experiment, finish_experiment
+    from clinicsim.runner.experiment import (
+        CircuitBreaker,
+        experiment_key,
+        plan_jobs,
+        plan_resume,
+        run_jobs,
+    )
+    from clinicsim.storage import (
+        create_experiment,
+        find_experiment,
+        finish_experiment,
+        reopen_experiment,
+    )
 
     kinds = _split(agents)
     model_list = _split(models)
@@ -280,10 +325,37 @@ def experiment(
         raise typer.BadParameter(str(exc), param_hint="--agents") from exc
     bundles = _bundles(scenarios)
     jobs = plan_jobs(specs, bundles, k, base_seed=seed)
-    estimates = estimate(specs, bundles, k, judge_model=judge)
+    key = experiment_key(
+        specs, bundles, k, base_seed=seed, judge=judge, judge_effort=judge_effort, name=name
+    )
+    url = db or config.database_url()
+    previous: int | None = None
+    if not fresh and _db_exists(url):  # never create a database just to look
+        with Session(_engine(url)) as session:
+            found = find_experiment(session, key)
+            if found is not None:
+                assert found.id is not None
+                previous = found.id
+                plan = plan_resume(session, previous, jobs)
+                if not plan.jobs:
+                    path = _report_path(previous, reports)
+                    if found.status != "completed":
+                        finish_experiment(session, previous, str(path))
+                        _write_report(session, previous, reports)
+                    typer.echo(
+                        f"Experiment {previous} already has all {len(jobs)} runs completed; "
+                        f"nothing to do. Report: {path}\nPass --fresh to start a new one."
+                    )
+                    return
+                typer.echo(_resume_summary(previous, found.status, plan, len(jobs)))
+                jobs = plan.jobs
+    remaining = Counter((j.spec.label, j.bundle.scenario.id) for j in jobs)
+    estimates = estimate(specs, bundles, k, judge_model=judge, runs=remaining)
     estimated = total_cost(estimates)
 
-    typer.echo(f"{len(specs)} agents x {len(bundles)} scenarios x k={k} = {len(jobs)} runs")
+    total = len(specs) * len(bundles) * k
+    planned = f"{len(specs)} agents x {len(bundles)} scenarios x k={k} = {total} runs"
+    typer.echo(planned if previous is None else f"{planned}; {len(jobs)} to run now")
     typer.echo("Estimate (no API calls made):")
     for line in describe(estimates):
         typer.echo(line)
@@ -313,28 +385,34 @@ def experiment(
             raise typer.Exit(code=2)
     budget = Budget(max_cost) if max_cost is not None else None
     limits = RateLimits(rpm) if rpm else None
+    breaker = CircuitBreaker(stop_after_outages)
 
     settings = {m: describe_model(m, reasoning_effort) for m in model_list}
     if judge:
         settings["judge"] = {"model": judge, **describe_model(judge, judge_effort)}
     for values in settings.values():
         values["requests_per_minute"] = f"at most {rpm} (--rpm)" if rpm else "not limited"
-    with Session(_engine(db)) as session:
+    with Session(_engine(url)) as session:
         try:
             judge_impl = _judge(judge, judge_effort, budget, limits)
         except LLMConfigError as exc:
             typer.secho(str(exc), fg="red")
             raise typer.Exit(code=2) from exc
-        experiment_id = create_experiment(
-            session,
-            name=name or dt.datetime.now(dt.UTC).strftime("baseline-%Y%m%d-%H%M"),
-            k=k,
-            agents=[s.label for s in specs],
-            scenario_ids=[b.scenario.id for b in bundles],
-            judge_id=judge_impl.judge_id if judge_impl else None,
-            settings=settings,
-            max_cost_usd=max_cost,
-        )
+        if previous is not None:
+            experiment_id = previous
+            reopen_experiment(session, experiment_id, max_cost_usd=max_cost)
+        else:
+            experiment_id = create_experiment(
+                session,
+                name=name or dt.datetime.now(dt.UTC).strftime("baseline-%Y%m%d-%H%M"),
+                k=k,
+                agents=[s.label for s in specs],
+                scenario_ids=[b.scenario.id for b in bundles],
+                judge_id=judge_impl.judge_id if judge_impl else None,
+                settings=settings,
+                max_cost_usd=max_cost,
+                config_key=key,
+            )
         try:
             run_jobs(
                 session,
@@ -344,26 +422,63 @@ def experiment(
                 workers=workers,
                 budget=budget,
                 limits=limits,
+                breaker=breaker,
                 on_stored=_echo_run,
             )
         except LLMConfigError as exc:
             typer.secho(f"Experiment {experiment_id} stopped: {exc}", fg="red")
             raise typer.Exit(code=2) from exc
+        trip = breaker.tripped
         stopped = budget is not None and budget.exceeded
-        # Record the final status first, so the report can say whether the cap was reached.
+        status, reason = "completed", None
+        if trip is not None:
+            status, reason = "paused", trip.describe()
+        elif stopped:
+            status = "budget_exceeded"
+        # Record the final status first, so the report can say why the experiment stopped.
         path = _report_path(experiment_id, reports)
-        finish_experiment(
-            session, experiment_id, str(path), "budget_exceeded" if stopped else "completed"
-        )
+        finish_experiment(session, experiment_id, str(path), status, reason)
         _write_report(session, experiment_id, reports)
+        left = plan_resume(session, experiment_id, plan_jobs(specs, bundles, k, base_seed=seed))
+    if trip is not None:
+        typer.secho(
+            f"Experiment {experiment_id} paused by the circuit breaker: {trip.describe()}\n"
+            f"{len(left.jobs)} runs are not finished. Nothing more was sent to any model. "
+            "Rerun the same command later to resume: completed runs are kept and only "
+            "failed or unstarted runs are retried.",
+            fg="red",
+        )
+        typer.echo(f"Report so far: {path}")
+        raise typer.Exit(code=3)
     if stopped:
         assert budget is not None
         typer.secho(
             f"Stopped at the spending cap (${budget.spent:,.2f} of ${budget.max_usd:,.2f}); "
-            "unfinished runs are recorded as incomplete.",
+            "unfinished runs are recorded as incomplete. Rerun the same command to retry them.",
+            fg="yellow",
+        )
+    elif left.jobs:
+        typer.secho(
+            f"{len(left.jobs)} runs ended as infra errors. Rerun the same command to retry "
+            "them; completed runs are kept.",
             fg="yellow",
         )
     typer.echo(f"Experiment {experiment_id} done. Report: {path}")
+
+
+def _resume_summary(experiment_id: int, status: str, plan: ResumePlan, total: int) -> str:
+    retried = sum(plan.retries.values())
+    parts = [f"keeping {plan.done} completed"]
+    if retried:
+        kinds = ", ".join(f"{n} {status}" for status, n in sorted(plan.retries.items()))
+        parts.append(f"retrying {retried} ({kinds}; earlier attempts kept as superseded)")
+    unstarted = len(plan.jobs) - retried
+    if unstarted:
+        parts.append(f"starting {unstarted} never run")
+    return (
+        f"Resuming experiment {experiment_id} (status {status}, same configuration) of "
+        f"{total} runs: {'; '.join(parts)}. Pass --fresh to start a new experiment instead."
+    )
 
 
 @app.command()

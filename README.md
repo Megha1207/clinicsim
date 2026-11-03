@@ -168,8 +168,24 @@ and an estimate of tokens and cost per model:
   header, or Google's `RetryInfo` delay in the body), and with exponential backoff if it gives
   none. It is retried at most 3 times, and not at all if the wait is over 120 s (e.g. a daily
   quota). A 429 that still fails is recorded as an `infra_error` and excluded from the metrics.
-  OpenAI and Anthropic calls are paced too, but those SDKs' own internal retries are not
-  counted against the limit.
+  For Gemini, 5xx responses (e.g. a 503 "model is overloaded") are retried for about two
+  minutes (waits of 4, 8, 16, 32 and 60 s, or the server's `retry-after`). 400-type errors
+  other than 429 are never retried. OpenAI and Anthropic calls are paced too, but those SDKs'
+  own internal retries are not counted against the limit.
+- **Resume.** Rerunning the same command resumes the latest experiment with the same
+  configuration (agents, models, efforts, scenario versions, k, seed, judge, `--name`):
+  completed runs are kept, and only runs stored as `infra_error` or `incomplete`, or never
+  started, are executed. The failed attempts stay in the database, marked `superseded_by`
+  the retry, and the report lists them separately. `--workers`, `--rpm` and `--max-cost` may
+  change between invocations (the cap applies to each invocation's spend). `--fresh` starts a
+  new experiment instead.
+- **Circuit breaker.** If `--stop-after-outages N` (default 3) consecutive runs of one model
+  end in a 503 or an exhausted quota (a daily quota, no credits, or a retry-after over
+  120 s), the experiment is paused: no further run starts, the reason is printed and stored
+  in the report, and the command exits with code 3. Rerun it later to resume.
+- Stored error messages keep the error type, HTTP status and the body's status, message and
+  quota ids, trimmed to 300 characters. Headers are never stored, and anything key-like is
+  redacted.
 
 `experiment` runs every agent on every scenario k times (default: the three LLM baselines,
 k = 3), stores each run as it finishes, and writes `reports/experiment-<id>.md` with:
@@ -201,7 +217,8 @@ evaluated and counted in every metric, whatever way it ended:
 
 All but `submitted` fail the `submitted_final` check. Only two kinds of run are excluded from
 the metrics, and both are listed in the report:
-- `infra_error`: API errors, timeouts and rate limits.
+- `infra_error`: API errors, timeouts, rate limits, 503s (`unavailable`) and exhausted
+  quotas (`quota`).
 - `incomplete`: runs stopped by the spending cap.
 
 Bad credentials or an unknown model stop the whole experiment. Any other exception is a bug

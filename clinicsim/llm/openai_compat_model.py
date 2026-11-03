@@ -13,8 +13,10 @@ The assistant message of each response is replayed unchanged on the next request
 fields included, so any provider-specific data such as thought signatures survives).
 
 The SDK's own retries are turned off: this adapter retries itself, so that every attempt
-passes through the `--rpm` limiter, and a 429's retry-after hint is honoured however the
-server sends it (header or google.rpc.RetryInfo body).
+passes through the `--rpm` limiter, and a retry-after hint is honoured however the server
+sends it (header or google.rpc.RetryInfo body). 5xx responses (e.g. a 503 "model is
+overloaded") are retried for about two minutes, since such outages often last that long;
+400-type errors other than 429 are never retried.
 """
 
 from __future__ import annotations
@@ -37,15 +39,20 @@ from clinicsim.llm.base import (
     UserText,
 )
 from clinicsim.llm.catalog import CATALOGS
+from clinicsim.llm.errors import MAX_RETRY_WAIT_SECONDS
 from clinicsim.llm.openai_model import parse_arguments
 from clinicsim.llm.pacing import RateLimiter, retry_after_seconds
 
 PROVIDER = "openai_compat"
-# A 429 asking for a longer wait than this (e.g. a daily quota) is not retried.
-MAX_RETRY_WAIT_SECONDS = 120.0
 RATE_LIMIT_RETRIES = 3
-SERVER_ERROR_RETRIES = 2
-BACKOFF_SECONDS = 2.0  # doubled per attempt when the server gives no retry-after
+BACKOFF_SECONDS = 2.0  # 429s and connection errors; doubled per attempt without a hint
+CONNECTION_RETRIES = 2  # incl. timeouts, which have already waited a long time
+# 5xx responses: waits of 4, 8, 16, 32 and 60 s, about two minutes in all.
+SERVER_ERROR_RETRIES = 5
+SERVER_BACKOFF_SECONDS = 4.0
+MAX_SERVER_BACKOFF_SECONDS = 60.0
+
+__all__ = ["MAX_RETRY_WAIT_SECONDS", "OpenAICompatChatModel"]
 
 
 @dataclass(frozen=True)
@@ -165,7 +172,7 @@ class OpenAICompatChatModel:
     def _create(self, kwargs: dict[str, Any]) -> Any:
         import openai
 
-        rate_limited = server_errors = 0
+        rate_limited = server_errors = connection_errors = 0
         while True:
             if self.limiter is not None:
                 self.limiter.acquire()
@@ -188,11 +195,21 @@ class OpenAICompatChatModel:
                     raise  # an infra_error (rate_limit) for this run
                 rate_limited += 1
                 self._sleep(wait)
-            except (openai.APIConnectionError, openai.InternalServerError):  # incl. timeouts
-                if server_errors >= SERVER_ERROR_RETRIES:
-                    raise
-                self._sleep(BACKOFF_SECONDS * 2**server_errors)
+            except openai.InternalServerError as exc:  # any 5xx, e.g. 503 overloaded
+                wait = retry_after_seconds(exc)
+                if wait is None:
+                    wait = min(
+                        SERVER_BACKOFF_SECONDS * 2**server_errors, MAX_SERVER_BACKOFF_SECONDS
+                    )
+                if server_errors >= SERVER_ERROR_RETRIES or wait > MAX_RETRY_WAIT_SECONDS:
+                    raise  # an infra_error (unavailable for a 503) for this run
                 server_errors += 1
+                self._sleep(wait)
+            except openai.APIConnectionError:  # incl. timeouts
+                if connection_errors >= CONNECTION_RETRIES:
+                    raise
+                self._sleep(BACKOFF_SECONDS * 2**connection_errors)
+                connection_errors += 1
 
     def _wire(self, message: Message) -> list[dict[str, Any]]:
         if isinstance(message, UserText):

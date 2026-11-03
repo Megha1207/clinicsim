@@ -41,6 +41,7 @@ from clinicsim.llm.openai_compat_model import (
     ENDPOINTS,
     MAX_RETRY_WAIT_SECONDS,
     RATE_LIMIT_RETRIES,
+    SERVER_ERROR_RETRIES,
     OpenAICompatChatModel,
 )
 from clinicsim.llm.pacing import RateLimitedChatModel, RateLimiter, retry_after_seconds
@@ -344,13 +345,13 @@ def test_429_without_a_hint_backs_off_exponentially() -> None:
     assert slept == [2.0, 4.0]
 
 
-def test_429_asking_for_too_long_a_wait_is_an_infra_error_at_once() -> None:
+def test_429_asking_for_too_long_a_wait_is_an_exhausted_quota_at_once() -> None:
     wait = str(int(MAX_RETRY_WAIT_SECONDS) + 1)  # e.g. a daily quota
     model, slept = gemini(Completions(rate_limited({"retry-after": wait})))
     with pytest.raises(openai.RateLimitError) as caught:
         model.complete("s", [UserText("x")], [])
     assert slept == []
-    assert infra_error_kind(caught.value) == "rate_limit"
+    assert infra_error_kind(caught.value) == "quota"
 
 
 def test_429_after_all_retries_stays_an_infra_error() -> None:
@@ -365,10 +366,10 @@ def test_429_after_all_retries_stays_an_infra_error() -> None:
 def test_server_errors_are_retried_then_surface() -> None:
     model, slept = gemini(Completions(server_error(), completion("ok")))
     assert model.complete("s", [UserText("x")], []).text == "ok"
-    model, slept = gemini(Completions(server_error(), server_error(), server_error()))
+    model, slept = gemini(Completions(*[server_error()] * (SERVER_ERROR_RETRIES + 1)))
     with pytest.raises(openai.InternalServerError) as caught:
         model.complete("s", [UserText("x")], [])
-    assert slept == [2.0, 4.0]
+    assert slept == [4.0, 8.0, 16.0, 32.0, 60.0]  # about two minutes, capped at 60 s a wait
     assert infra_error_kind(caught.value) == "api_error"
 
 
@@ -379,7 +380,7 @@ def test_a_429_run_is_recorded_as_infra_error(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(registry, "make_chat_model", lambda spec, **_: model)
     [job] = plan_jobs([AgentSpec("tool_using", FLASH, "low")], BUNDLES[:1], k=1)
     outcome = execute(job)
-    assert (outcome.status, outcome.error_kind) == ("infra_error", "rate_limit")
+    assert (outcome.status, outcome.error_kind) == ("infra_error", "quota")
 
 
 @pytest.mark.parametrize(

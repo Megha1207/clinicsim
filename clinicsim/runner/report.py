@@ -26,16 +26,19 @@ EXCERPT_CHARS = 220
 @dataclass
 class ReportData:
     experiment: ExperimentRow
-    runs: list[RunRow]
+    runs: list[RunRow]  # the current attempt of every run
     evaluations: dict[int, EvaluationResult]
     judgements: dict[int, list[JudgeResult]] = field(default_factory=dict)
+    # Failed attempts a resumed experiment retried: kept for the record and for spend only.
+    superseded: list[RunRow] = field(default_factory=list)
 
 
 def load_report_data(session: Session, experiment_id: int) -> ReportData:
     experiment = session.get(ExperimentRow, experiment_id)
     if experiment is None:
         raise KeyError(f"experiment {experiment_id} not found")
-    runs = list_runs(session, experiment_id=experiment_id)
+    runs = list_runs(session, experiment_id=experiment_id, current=True)
+    superseded = list_runs(session, experiment_id=experiment_id, current=False)
     evaluations: dict[int, EvaluationResult] = {}
     judgements: dict[int, list[JudgeResult]] = {}
     for run in runs:
@@ -46,7 +49,7 @@ def load_report_data(session: Session, experiment_id: int) -> ReportData:
         judged = judge_results(session, run.id)
         if judged:
             judgements[run.id] = judged
-    return ReportData(experiment, runs, evaluations, judgements)
+    return ReportData(experiment, runs, evaluations, judgements, superseded)
 
 
 def render_report(data: ReportData, *, generated: dt.datetime | None = None) -> str:
@@ -68,7 +71,13 @@ def render_report(data: ReportData, *, generated: dt.datetime | None = None) -> 
         f"- Generated: {when}",
         f"- Agents: {', '.join(_agent_label(a, free) for a in json.loads(exp.agents_json))}",
         f"- Scenarios: {len(json.loads(exp.scenario_ids_json))}, k = {k}",
-        f"- Runs: {len(data.runs)} ({len(infra)} infra errors, {len(unfinished)} incomplete)",
+        f"- Runs: {len(data.runs)} ({len(infra)} infra errors, {len(unfinished)} incomplete)"
+        + (
+            f"; {len(data.superseded)} earlier failed attempts were retried"
+            if data.superseded
+            else ""
+        ),
+        *_status(exp),
         f"- Evaluator version: {EVALUATOR_VERSION}",
         f"- Rubric judge: {exp.judge_id or 'off'}",
         f"- Spending cap: {_cap(exp)}",
@@ -83,9 +92,20 @@ def render_report(data: ReportData, *, generated: dt.datetime | None = None) -> 
     out += _safety_events(data)
     out += _convincing_but_wrong(data)
     out += _unmatched_questions(data)
-    out += _problems(infra, unfinished, incomplete, k)
+    out += _problems(infra, unfinished, incomplete, k, data.superseded)
     out += _limitations(data)
     return "\n".join(out).rstrip() + "\n"
+
+
+def _status(exp: ExperimentRow) -> list[str]:
+    if exp.status == "paused":
+        return [
+            f"- Status: **paused by the circuit breaker**: {exp.stop_reason}. Rerun the same "
+            "command to resume."
+        ]
+    if exp.status == "running":
+        return ["- Status: running or interrupted; rerun the same command to resume."]
+    return []
 
 
 def _cap(exp: ExperimentRow) -> str:
@@ -117,7 +137,7 @@ def _spend(data: ReportData) -> list[str]:
     settings = _model_settings(data)
     tested = {spec.partition("/")[2]: spec for spec in settings if spec != "judge"}
     usage: dict[str, list[int]] = defaultdict(lambda: [0, 0])
-    for run in data.runs:
+    for run in [*data.runs, *data.superseded]:  # failed attempts may have used tokens too
         if run.model_id in tested:
             usage[tested[run.model_id]][0] += run.input_tokens
             usage[tested[run.model_id]][1] += run.output_tokens
@@ -457,9 +477,13 @@ def _unmatched_questions(data: ReportData) -> list[str]:
 
 
 def _problems(
-    infra: list[RunRow], unfinished: list[RunRow], incomplete: list[str], k: int
+    infra: list[RunRow],
+    unfinished: list[RunRow],
+    incomplete: list[str],
+    k: int,
+    superseded: list[RunRow] | None = None,
 ) -> list[str]:
-    if not infra and not unfinished and not incomplete:
+    if not infra and not unfinished and not incomplete and not superseded:
         return []
     out = ["## Excluded runs and incomplete groups", ""]
     if infra:
@@ -467,7 +491,8 @@ def _problems(
             [r.id, r.agent_id, r.scenario_id, r.error_kind or "", r.error or ""] for r in infra
         ]
         out += [
-            "Infra errors (API errors, timeouts, rate limits) are excluded from every metric.",
+            "Infra errors (API errors, timeouts, rate limits, 503s, exhausted quotas) are "
+            "excluded from every metric.",
             "",
             *_table(["Run", "Agent", "Scenario", "Kind", "Error"], rows),
         ]
@@ -481,4 +506,16 @@ def _problems(
     if incomplete:
         out += [f"Groups with fewer than k = {k} evaluated runs are left out of the summary:", ""]
         out += [f"- {line}" for line in incomplete] + [""]
+    if superseded:
+        rows = [
+            [r.id, r.agent_id, r.scenario_id, r.repeat, r.error_kind or r.status, r.error or "",
+             r.superseded_by]
+            for r in superseded
+        ]  # fmt: skip
+        out += [
+            "Earlier attempts that failed and were retried when the experiment was resumed. "
+            "They are kept for the record and count only towards spend.",
+            "",
+            *_table(["Run", "Agent", "Scenario", "Repeat", "Kind", "Error", "Retried as"], rows),
+        ]
     return out

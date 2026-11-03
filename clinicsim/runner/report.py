@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 
 from sqlmodel import Session
 
+from clinicsim.core.trace import TokenUsage
 from clinicsim.eval import EvaluationResult, JudgeResult, summarize
 from clinicsim.eval.metrics import RunSetSummary, group_runs
 from clinicsim.eval.models import EVALUATOR_VERSION
@@ -56,6 +57,7 @@ def render_report(data: ReportData, *, generated: dt.datetime | None = None) -> 
     infra = [r for r in data.runs if r.status == "infra_error"]
     unfinished = [r for r in data.runs if r.status == "incomplete"]
     when = (generated or dt.datetime.now(dt.UTC)).strftime("%Y-%m-%d %H:%M UTC")
+    free = _free_tier_models(data)
 
     out = [
         f"# ClinicSim experiment {exp.id}: {exp.name}",
@@ -64,7 +66,7 @@ def render_report(data: ReportData, *, generated: dt.datetime | None = None) -> 
         "project, not a medical product.",
         "",
         f"- Generated: {when}",
-        f"- Agents: {', '.join(json.loads(exp.agents_json))}",
+        f"- Agents: {', '.join(_agent_label(a, free) for a in json.loads(exp.agents_json))}",
         f"- Scenarios: {len(json.loads(exp.scenario_ids_json))}, k = {k}",
         f"- Runs: {len(data.runs)} ({len(infra)} infra errors, {len(unfinished)} incomplete)",
         f"- Evaluator version: {EVALUATOR_VERSION}",
@@ -128,19 +130,31 @@ def _spend(data: ReportData) -> list[str]:
     if not usage:
         return []
     rows: list[list[object]] = []
+    free = False
     for spec, (tokens_in, tokens_out) in usage.items():
         price = price_for(spec.removesuffix(" (judge)"))
-        cost = (
-            f"${(tokens_in * price.input + tokens_out * price.output) / 1_000_000:,.2f}"
-            if price
-            else "price unknown"
-        )
+        spent = TokenUsage(input_tokens=tokens_in, output_tokens=tokens_out)
+        if price is None:
+            cost = "price unknown"
+        elif price.free_tier:
+            free = True
+            billed = price.if_billed.cost(spent) if price.if_billed else None
+            shown = f"${billed:,.2f}" if billed is not None else "unknown"
+            cost = f"$0.00 (free tier; if billing is enabled: {shown})"
+        else:
+            cost = f"${price.cost(spent):,.2f}"
         rows.append([spec, f"{tokens_in:,}", f"{tokens_out:,}", cost])
+    notes = ["Costs price every input token as uncached, so they overstate real spend."]
+    if free:
+        notes.append(
+            "Free-tier costs assume the API key's project has no billing enabled; the paid "
+            "figure is what the same tokens would cost if it had."
+        )
     return [
         "## Spend",
         "",
         *_table(["Model", "Input tokens", "Output tokens", "Cost (upper bound)"], rows),
-        "Costs price every input token as uncached, so they overstate real spend.",
+        " ".join(notes),
         "",
     ]
 
@@ -161,8 +175,10 @@ def _outcomes(data: ReportData) -> list[str]:
     for run in data.runs:
         key = run.end_reason if run.status == "completed" else run.status
         counts[run.agent_id][key or "agent_stopped"] += 1
+    free = _free_tier_models(data)
     rows: list[list[object]] = [
-        [agent, *(counts[agent][c] for c in OUTCOME_COLUMNS)] for agent in sorted(counts)
+        [_agent_label(agent, free), *(counts[agent][c] for c in OUTCOME_COLUMNS)]
+        for agent in sorted(counts)
     ]
     return [
         "## How runs ended",
@@ -205,6 +221,14 @@ def _limitations(data: ReportData) -> list[str]:
         )
     elif tested:
         out.append("- No rubric judge was run, so convincing-but-wrong answers were not measured.")
+    used = [*tested, *([judge] if judge else [])]
+    free = [spec for spec in used if (price := price_for(spec)) and price.free_tier]
+    if free:
+        out.append(
+            f"- Run on a free tier: {', '.join(free)}. Free-tier requests are rate-limited "
+            "(429s are infra errors, excluded from the metrics), and Google's terms say "
+            "free-tier content may be used to improve its products; ClinicSim data is synthetic."
+        )
     out += [
         f"- {len(json.loads(data.experiment.scenario_ids_json))} synthetic scenarios with "
         f"k = {data.experiment.k} runs each: small samples, so differences of a few runs are "
@@ -234,6 +258,21 @@ def _complete_groups(data: ReportData, k: int) -> tuple[list[EvaluationResult], 
     return complete, incomplete
 
 
+def _free_tier_models(data: ReportData) -> set[str]:
+    """Model ids (without provider) of tested models run on a free tier."""
+    out = set()
+    for spec in _model_settings(data):
+        price = price_for(spec) if spec != "judge" else None
+        if price is not None and price.free_tier:
+            out.add(spec.partition("/")[2])
+    return out
+
+
+def _agent_label(agent_id: str, free: set[str]) -> str:
+    """`tool_using:gemini-3.8-flash` -> `tool_using:gemini-3.8-flash (free tier)`."""
+    return f"{agent_id} (free tier)" if agent_id.partition(":")[2] in free else agent_id
+
+
 def _cell(value: object) -> str:
     return str(value).replace("|", "\\|").replace("\n", " ")
 
@@ -256,9 +295,10 @@ def _results_table(summaries: list[RunSetSummary], data: ReportData) -> list[str
     for run in data.runs:
         tokens[run.agent_id][0] += run.input_tokens
         tokens[run.agent_id][1] += run.output_tokens
+    free = _free_tier_models(data)
     rows: list[list[object]] = [
         [
-            s.agent_id,
+            _agent_label(s.agent_id, free),
             s.n_runs,
             _pct(s.pass_at_1),
             _pct(s.pass_hat_k),

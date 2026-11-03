@@ -9,7 +9,7 @@ from clinicsim.agents.base import Agent
 from clinicsim.agents.baselines import ChecklistAgent, ConfidentAnswerAgent, ToolUsingAgent
 from clinicsim.agents.llm_agent import LLMAgent
 from clinicsim.agents.scripted import ScriptedAgent
-from clinicsim.llm import ChatModel, LLMConfigError, make_chat_model
+from clinicsim.llm import ChatModel, LLMConfigError, RateLimits, make_chat_model
 from clinicsim.llm.budget import Budget, BudgetedChatModel
 from clinicsim.llm.catalog import price_for
 from clinicsim.scenarios.loader import ScenarioBundle
@@ -28,7 +28,7 @@ AGENT_KINDS = (*LLM_AGENTS, *SCRIPTED_AGENTS)
 class AgentSpec:
     kind: str
     model: str | None = None  # `provider/model-id`; required for LLM agents
-    reasoning_effort: str | None = None  # required for OpenAI models
+    reasoning_effort: str | None = None  # required for OpenAI and OpenAI-compatible models
 
     def __post_init__(self) -> None:
         if self.kind not in AGENT_KINDS:
@@ -47,8 +47,15 @@ class AgentSpec:
             return f"scripted:{self.kind}"
         return f"{self.kind}:{self.model.partition('/')[2]}"
 
-    def build(self, bundle: ScenarioBundle, *, budget: Budget | None = None) -> Agent:
-        """A fresh agent for one episode. With a budget, every model call is charged to it."""
+    def build(
+        self,
+        bundle: ScenarioBundle,
+        *,
+        budget: Budget | None = None,
+        limits: RateLimits | None = None,
+    ) -> Agent:
+        """A fresh agent for one episode. With a budget, every model call is charged to it;
+        with limits, every request waits for the model's requests-per-minute limiter."""
         if self.kind == "perfect":
             return ScriptedAgent.from_script(bundle.perfect, agent_id="scripted:perfect")
         if self.kind == "trap":
@@ -56,7 +63,7 @@ class AgentSpec:
         assert self.model is not None
         return LLM_AGENTS[self.kind](
             budgeted(
-                make_chat_model(self.model, reasoning_effort=self.reasoning_effort),
+                make_chat_model(self.model, reasoning_effort=self.reasoning_effort, limits=limits),
                 self.model,
                 budget,
             )

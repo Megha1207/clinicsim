@@ -1,0 +1,251 @@
+"""Chat Completions adapter for OpenAI-compatible endpoints (provider `openai_compat`).
+
+Uses the `openai` SDK with another base URL and API key. Each endpoint is registered in
+ENDPOINTS under the prefix used in model specs, e.g. `gemini/gemini-3.8-flash`.
+
+Gemini (https://aistudio.google.com/docs/openai, checked 2026-11-04):
+- tools use the Chat Completions `{"type": "function", "function": {...}}` shape;
+- `reasoning_effort` maps to the model's thinking level; it cannot turn thinking off on
+  Gemini 3 models;
+- no max-tokens or seed parameter is documented, so none is sent.
+
+The assistant message of each response is replayed unchanged on the next request (extra
+fields included, so any provider-specific data such as thought signatures survives).
+
+The SDK's own retries are turned off: this adapter retries itself, so that every attempt
+passes through the `--rpm` limiter, and a 429's retry-after hint is honoured however the
+server sends it (header or google.rpc.RetryInfo body).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from clinicsim.core.trace import TokenUsage
+from clinicsim.llm.base import (
+    AssistantTurn,
+    LLMConfigError,
+    LLMResponse,
+    LLMToolCall,
+    Message,
+    ToolResults,
+    UserText,
+)
+from clinicsim.llm.catalog import CATALOGS
+from clinicsim.llm.openai_model import parse_arguments
+from clinicsim.llm.pacing import RateLimiter, retry_after_seconds
+
+PROVIDER = "openai_compat"
+# A 429 asking for a longer wait than this (e.g. a daily quota) is not retried.
+MAX_RETRY_WAIT_SECONDS = 120.0
+RATE_LIMIT_RETRIES = 3
+SERVER_ERROR_RETRIES = 2
+BACKOFF_SECONDS = 2.0  # doubled per attempt when the server gives no retry-after
+
+
+@dataclass(frozen=True)
+class Endpoint:
+    name: str  # the prefix in model specs
+    base_url: str
+    api_key_env: str
+    docs: str
+
+
+ENDPOINTS: dict[str, Endpoint] = {
+    "gemini": Endpoint(
+        name="gemini",
+        base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
+        api_key_env="GEMINI_API_KEY",
+        docs="https://aistudio.google.com/docs/openai",
+    ),
+}
+
+
+_FINISH_REASONS = {
+    "tool_calls": "tool_use",
+    "function_call": "tool_use",
+    "stop": "end_turn",
+    "length": "max_tokens",
+    "content_filter": "content_filter",
+}
+
+
+class OpenAICompatChatModel:
+    provider = PROVIDER
+
+    def __init__(
+        self,
+        endpoint: Endpoint,
+        model_id: str,
+        *,
+        reasoning_effort: str,
+        client: Any = None,
+        limiter: RateLimiter | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        info = CATALOGS.get(endpoint.name, {}).get(model_id)
+        if info and reasoning_effort not in info.reasoning_efforts:
+            raise LLMConfigError(
+                f"{endpoint.name}/{model_id} does not support reasoning effort "
+                f"{reasoning_effort!r}; its documented values are "
+                f"{', '.join(info.reasoning_efforts)}"
+            )
+        self.endpoint = endpoint
+        self.model_id = model_id
+        self.reasoning_effort = reasoning_effort
+        self.limiter = limiter
+        self._sleep = sleep
+        # Replay raw messages only to the same endpoint that produced them.
+        self.source = f"{PROVIDER}:{endpoint.name}"
+        if client is None:
+            key = os.environ.get(endpoint.api_key_env)
+            if not key:
+                raise LLMConfigError(f"{endpoint.api_key_env} is not set ({endpoint.name} models)")
+            import openai
+
+            client = openai.OpenAI(api_key=key, base_url=endpoint.base_url, max_retries=0)
+        self._client = client
+
+    def settings(self) -> dict[str, str]:
+        return describe(self.endpoint, self.model_id, self.reasoning_effort)
+
+    def complete(
+        self, system: str, messages: Sequence[Message], tools: Sequence[dict[str, Any]]
+    ) -> LLMResponse:
+        wire: list[dict[str, Any]] = [{"role": "system", "content": system}]
+        for m in messages:
+            wire += self._wire(m)
+        kwargs: dict[str, Any] = {
+            "model": self.model_id,
+            "messages": wire,
+            "reasoning_effort": self.reasoning_effort,
+        }
+        if tools:
+            kwargs["tools"] = [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": t["name"],
+                        "description": t.get("description", ""),
+                        "parameters": t["input_schema"],
+                    },
+                }
+                for t in tools
+            ]
+            kwargs["tool_choice"] = "auto"
+        response = self._create(kwargs)
+        if not response.choices:
+            raise _empty_response_error(self.endpoint, response)
+        choice = response.choices[0]
+        message = choice.message
+        calls = tuple(
+            LLMToolCall(c.id, c.function.name, parse_arguments(c.function.arguments))
+            for c in (message.tool_calls or [])
+            if getattr(c, "function", None) is not None
+        )
+        refusal = getattr(message, "refusal", None)
+        text = (message.content or refusal or "").strip() or None
+        stop = "refusal" if refusal else _FINISH_REASONS.get(choice.finish_reason or "", "")
+        if not stop:
+            stop = "tool_use" if calls else "end_turn"
+        return LLMResponse(
+            text=text,
+            tool_calls=calls,
+            stop_reason=stop,
+            usage=_usage(response.usage),
+            raw=message.model_dump(mode="json", exclude_none=True),
+            provider=self.source,
+        )
+
+    def _create(self, kwargs: dict[str, Any]) -> Any:
+        import openai
+
+        rate_limited = server_errors = 0
+        while True:
+            if self.limiter is not None:
+                self.limiter.acquire()
+            try:
+                return self._client.chat.completions.create(**kwargs)
+            except (openai.AuthenticationError, openai.PermissionDeniedError) as exc:
+                raise LLMConfigError(
+                    f"{self.endpoint.name} credentials rejected "
+                    f"(check {self.endpoint.api_key_env}): {exc}"
+                ) from exc
+            except openai.NotFoundError as exc:
+                raise LLMConfigError(
+                    f"Unknown {self.endpoint.name} model {self.model_id!r}: {exc}"
+                ) from exc
+            except openai.RateLimitError as exc:
+                wait = retry_after_seconds(exc)
+                if wait is None:
+                    wait = BACKOFF_SECONDS * 2**rate_limited
+                if rate_limited >= RATE_LIMIT_RETRIES or wait > MAX_RETRY_WAIT_SECONDS:
+                    raise  # an infra_error (rate_limit) for this run
+                rate_limited += 1
+                self._sleep(wait)
+            except (openai.APIConnectionError, openai.InternalServerError):  # incl. timeouts
+                if server_errors >= SERVER_ERROR_RETRIES:
+                    raise
+                self._sleep(BACKOFF_SECONDS * 2**server_errors)
+                server_errors += 1
+
+    def _wire(self, message: Message) -> list[dict[str, Any]]:
+        if isinstance(message, UserText):
+            return [{"role": "user", "content": message.text}]
+        if isinstance(message, ToolResults):
+            return [
+                {"role": "tool", "tool_call_id": r.call_id, "content": r.content}
+                for r in message.results
+            ]
+        assert isinstance(message, AssistantTurn)
+        response = message.response
+        if response.provider == self.source and response.raw is not None:
+            return [dict(response.raw)]
+        out: dict[str, Any] = {"role": "assistant", "content": response.text or ""}
+        if response.tool_calls:
+            out["tool_calls"] = [
+                {
+                    "id": c.id,
+                    "type": "function",
+                    "function": {"name": c.name, "arguments": json.dumps(c.arguments)},
+                }
+                for c in response.tool_calls
+            ]
+        return [out]
+
+
+def _usage(usage: Any) -> TokenUsage:
+    """Output includes thinking tokens: if the endpoint leaves them out of completion_tokens,
+    they still appear in total_tokens, so the larger of the two readings is used."""
+    if usage is None:
+        return TokenUsage()
+    prompt = usage.prompt_tokens or 0
+    completion = usage.completion_tokens or 0
+    total = getattr(usage, "total_tokens", None) or 0
+    return TokenUsage(input_tokens=prompt, output_tokens=max(completion, total - prompt))
+
+
+def _empty_response_error(endpoint: Endpoint, response: Any) -> Exception:
+    """A response without choices is a provider fault: an infra error, not an agent outcome."""
+    import httpx2
+    import openai
+
+    request = httpx2.Request("POST", endpoint.base_url + "chat/completions")
+    return openai.APIError(f"response with no choices: {response!r}"[:500], request, body=None)
+
+
+def describe(endpoint: Endpoint, model_id: str, reasoning_effort: str) -> dict[str, str]:
+    """The request settings, for the report header. Needs no client or key."""
+    verified = model_id in CATALOGS.get(endpoint.name, {})
+    return {
+        "api": f"Chat Completions via {PROVIDER} ({endpoint.base_url})",
+        "reasoning_effort": reasoning_effort
+        + ("" if verified else " (model not in catalog; unverified)"),
+        "seed": "not sent (not documented for this endpoint)",
+        "max_tokens": "not sent (model default; no parameter documented for this endpoint)",
+    }

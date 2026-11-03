@@ -11,6 +11,8 @@ request it would have sent is measured, then scaled:
   reasoning length cannot be measured before running.
 
 These are planning numbers, not quotes. A missing price is reported as unknown, never as free.
+A free-tier model is estimated at $0, with its paid price shown as the cost if billing is
+enabled.
 """
 
 from __future__ import annotations
@@ -81,6 +83,13 @@ class ModelEstimate:
     def cost(self) -> float | None:
         return self.price.cost(self.usage) if self.price else None
 
+    @property
+    def cost_if_billed(self) -> float | None:
+        """The paid-tier cost of a free-tier model; otherwise the same as `cost`."""
+        if self.price and self.price.free_tier:
+            return self.price.if_billed.cost(self.usage) if self.price.if_billed else None
+        return self.cost
+
     def add(self, calls: int, input_tokens: int, output_tokens: int, runs: int = 1) -> None:
         self.runs += runs
         self.calls += calls
@@ -150,16 +159,29 @@ def total_cost(estimates: Sequence[ModelEstimate]) -> float | None:
     return None if any(c is None for c in costs) else sum(c for c in costs if c is not None)
 
 
+def total_cost_if_billed(estimates: Sequence[ModelEstimate]) -> float | None:
+    costs = [e.cost_if_billed for e in estimates]
+    return None if any(c is None for c in costs) else sum(c for c in costs if c is not None)
+
+
+def _money(value: float | None) -> str:
+    return f"${value:,.2f}" if value is not None else "price unknown"
+
+
 def describe(estimates: Sequence[ModelEstimate]) -> list[str]:
     lines = []
     for e in estimates:
-        cost = f"${e.cost:,.2f}" if e.cost is not None else "price unknown"
+        cost = _money(e.cost)
+        if e.price and e.price.free_tier:
+            cost += f" (free tier; if billing is enabled: {_money(e.cost_if_billed)})"
         lines.append(
             f"  {e.model:<34} {e.calls:>6,} calls  {e.usage.input_tokens:>12,} in  "
             f"{e.usage.output_tokens:>11,} out  {cost}"
         )
     total = total_cost(estimates)
-    shown = f"${total:,.2f}" if total is not None else "price unknown"
+    shown = _money(total)
+    if any(e.price and e.price.free_tier for e in estimates):
+        shown += f" (if billing is enabled: {_money(total_cost_if_billed(estimates))})"
     lines.append(f"  Estimated total: {shown} (upper bound: cache discounts ignored)")
     lines.append(
         f"  Assumptions: chars/{CHARS_PER_TOKEN} per token, {STEP_MARGIN}x the perfect script's "

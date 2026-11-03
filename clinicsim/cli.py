@@ -15,7 +15,13 @@ from sqlmodel import Session
 from clinicsim import config
 from clinicsim.agents.registry import AGENT_KINDS, LLM_AGENTS, AgentSpec, agent_specs, budgeted
 from clinicsim.eval import LLMRubricJudge, RubricJudge
-from clinicsim.llm import LLMConfigError, describe_model, make_chat_model
+from clinicsim.llm import (
+    EFFORT_PROVIDERS,
+    LLMConfigError,
+    RateLimits,
+    describe_model,
+    make_chat_model,
+)
 from clinicsim.llm.budget import Budget
 from clinicsim.llm.catalog import model_info
 from clinicsim.scenarios.loader import (
@@ -40,7 +46,17 @@ DbOption = Annotated[
 EffortOption = Annotated[
     str | None,
     typer.Option(
-        help="Reasoning effort for OpenAI models (required for them; defaults differ by model)."
+        help="Reasoning effort for OpenAI and Gemini models (required for them; defaults "
+        "differ by model)."
+    ),
+]
+RpmOption = Annotated[
+    int | None,
+    typer.Option(
+        "--rpm",
+        min=1,
+        help="Requests per minute per model, shared by all workers (e.g. to stay under a free "
+        "tier's limit). Unlimited unless given.",
     ),
 ]
 
@@ -76,9 +92,9 @@ def _bundles(scenarios: str) -> list[ScenarioBundle]:
 
 
 def _check_efforts(models: list[str], effort: str | None, hint: str) -> None:
-    """OpenAI models need an explicit effort that their documentation lists."""
+    """OpenAI and OpenAI-compatible models need an explicit effort their documentation lists."""
     for spec in models:
-        if not spec.startswith("openai/"):
+        if spec.partition("/")[0] not in EFFORT_PROVIDERS:
             continue
         info = model_info(spec)
         documented = f" Documented values: {', '.join(info.reasoning_efforts)}." if info else ""
@@ -94,11 +110,15 @@ def _check_efforts(models: list[str], effort: str | None, hint: str) -> None:
 
 
 def _judge(
-    spec: str | None, effort: str | None, budget: Budget | None = None
+    spec: str | None,
+    effort: str | None,
+    budget: Budget | None = None,
+    limits: RateLimits | None = None,
 ) -> RubricJudge | None:
     if not spec:
         return None
-    return LLMRubricJudge(budgeted(make_chat_model(spec, reasoning_effort=effort), spec, budget))
+    model = make_chat_model(spec, reasoning_effort=effort, limits=limits)
+    return LLMRubricJudge(budgeted(model, spec, budget))
 
 
 @app.command()
@@ -157,8 +177,9 @@ def run(
         str | None, typer.Option(help="provider/model-id for the rubric judge. Off unless given.")
     ] = None,
     judge_reasoning_effort: Annotated[
-        str | None, typer.Option(help="Reasoning effort for an OpenAI judge.")
+        str | None, typer.Option(help="Reasoning effort for an OpenAI or Gemini judge.")
     ] = None,
+    rpm: RpmOption = None,
     db: DbOption = None,
 ) -> None:
     """Run one agent on one or more scenarios, k times each, and store the runs."""
@@ -179,8 +200,9 @@ def run(
     jobs = plan_jobs([spec], _bundles(scenario), k, base_seed=seed)
     with Session(_engine(db)) as session:
         try:
-            judge_impl = _judge(judge, judge_reasoning_effort)
-            stored = run_jobs(session, jobs, judge=judge_impl, on_stored=_echo_run)
+            limits = RateLimits(rpm) if rpm else None
+            judge_impl = _judge(judge, judge_reasoning_effort, limits=limits)
+            stored = run_jobs(session, jobs, judge=judge_impl, limits=limits, on_stored=_echo_run)
         except LLMConfigError as exc:
             typer.secho(str(exc), fg="red")
             raise typer.Exit(code=2) from exc
@@ -202,7 +224,9 @@ def experiment(
     reasoning_effort: EffortOption = None,
     judge_reasoning_effort: Annotated[
         str | None,
-        typer.Option(help="Reasoning effort for an OpenAI judge (default: --reasoning-effort)."),
+        typer.Option(
+            help="Reasoning effort for an OpenAI or Gemini judge (default: --reasoning-effort)."
+        ),
     ] = None,
     agents: Annotated[
         str, typer.Option(help="Comma-separated agents.")
@@ -220,6 +244,7 @@ def experiment(
         typer.Option(min=0, help="Spending cap in USD: refuse to start above it, stop at it."),
     ] = None,
     workers: Annotated[int, typer.Option(min=1, help="Runs executed in parallel.")] = 4,
+    rpm: RpmOption = None,
     name: Annotated[str | None, typer.Option(help="Experiment name.")] = None,
     reports: Annotated[Path | None, typer.Option(help="Report directory.")] = None,
     db: DbOption = None,
@@ -262,6 +287,12 @@ def experiment(
     typer.echo("Estimate (no API calls made):")
     for line in describe(estimates):
         typer.echo(line)
+    if rpm:
+        slowest = max((e.calls for e in estimates), default=0)
+        typer.echo(
+            f"  At --rpm {rpm}: about {slowest / rpm:,.0f}+ minutes for the busiest model "
+            f"({slowest:,} estimated calls). Free tiers also cap requests per day."
+        )
     if dry_run:
         typer.echo("Dry run: nothing was executed.")
         return
@@ -281,13 +312,16 @@ def experiment(
             )
             raise typer.Exit(code=2)
     budget = Budget(max_cost) if max_cost is not None else None
+    limits = RateLimits(rpm) if rpm else None
 
     settings = {m: describe_model(m, reasoning_effort) for m in model_list}
     if judge:
         settings["judge"] = {"model": judge, **describe_model(judge, judge_effort)}
+    for values in settings.values():
+        values["requests_per_minute"] = f"at most {rpm} (--rpm)" if rpm else "not limited"
     with Session(_engine(db)) as session:
         try:
-            judge_impl = _judge(judge, judge_effort, budget)
+            judge_impl = _judge(judge, judge_effort, budget, limits)
         except LLMConfigError as exc:
             typer.secho(str(exc), fg="red")
             raise typer.Exit(code=2) from exc
@@ -309,6 +343,7 @@ def experiment(
                 judge=judge_impl,
                 workers=workers,
                 budget=budget,
+                limits=limits,
                 on_stored=_echo_run,
             )
         except LLMConfigError as exc:

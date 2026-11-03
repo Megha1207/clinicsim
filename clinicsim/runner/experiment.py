@@ -11,7 +11,7 @@ from sqlmodel import Session
 from clinicsim.agents.registry import AgentSpec
 from clinicsim.core.trace import Trace
 from clinicsim.eval import EvaluationResult, RubricJudge
-from clinicsim.llm import LLMConfigError, infra_error_kind
+from clinicsim.llm import LLMConfigError, RateLimits, infra_error_kind
 from clinicsim.llm.budget import Budget, BudgetExceeded
 from clinicsim.runner.episode import run_episode
 from clinicsim.scenarios.loader import ScenarioBundle
@@ -59,18 +59,21 @@ def plan_jobs(
     ]
 
 
-def execute(job: RunJob, budget: Budget | None = None) -> RunOutcome:
+def execute(
+    job: RunJob, budget: Budget | None = None, limits: RateLimits | None = None
+) -> RunOutcome:
     """Run one episode.
 
     Turn limits, token limits and refusals end the episode normally: they are agent outcomes.
-    API errors, timeouts and rate limits become infra_error runs. Hitting the spending cap
+    API errors, timeouts and rate limits (429s still failing after the adapter's retries)
+    become infra_error runs. Hitting the spending cap
     makes the run incomplete. Config errors and any other exception (a harness bug) propagate.
     """
     spec = job.spec
     model_id = spec.model.partition("/")[2] if spec.model else None
     if budget is not None and spec.is_llm and budget.exceeded:
         return RunOutcome(job, spec.label, model_id, None, "incomplete", "budget", "not started")
-    agent = spec.build(job.bundle, budget=budget)
+    agent = spec.build(job.bundle, budget=budget, limits=limits)
     try:
         trace = run_episode(agent, job.bundle.scenario, seed=job.seed)
     except BudgetExceeded as exc:
@@ -96,6 +99,7 @@ def run_jobs(
     judge: RubricJudge | None = None,
     workers: int = 1,
     budget: Budget | None = None,
+    limits: RateLimits | None = None,
     on_stored: Callable[[StoredRun], None] | None = None,
 ) -> list[StoredRun]:
     """Execute jobs (concurrently if workers > 1); store and evaluate them on this thread.
@@ -105,7 +109,7 @@ def run_jobs(
     stored: list[StoredRun] = []
     pool = ThreadPoolExecutor(max_workers=max(1, workers))
     try:
-        futures = [pool.submit(execute, job, budget) for job in jobs]
+        futures = [pool.submit(execute, job, budget, limits) for job in jobs]
         for future in as_completed(futures):
             item = _store(session, future.result(), experiment_id, judge)
             stored.append(item)

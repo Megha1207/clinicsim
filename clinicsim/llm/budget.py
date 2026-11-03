@@ -27,7 +27,9 @@ class Budget:
 
     @property
     def exceeded(self) -> bool:
-        return self.spent >= self.max_usd
+        """Spend reached the cap. A $0 cap (e.g. free-tier models only) holds until any spend."""
+        spent = self.spent
+        return spent >= self.max_usd and spent > 0
 
     def charge(self, usd: float) -> None:
         with self._lock:

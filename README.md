@@ -87,7 +87,8 @@ miss a fabrication but must not accuse a correct answer.
 ## Agents
 
 LLM providers sit behind one provider-neutral `ChatModel` interface (`clinicsim/llm/`), with
-Anthropic and OpenAI adapters. Models are named `provider/model-id`, e.g. `openai/gpt-5.5`.
+Anthropic, OpenAI and OpenAI-compatible (`openai_compat`) adapters. Models are named
+`provider/model-id`, e.g. `openai/gpt-5.5` or `gemini/gemini-3.8-flash`.
 There is no default model anywhere: every command that runs an LLM must be told which one.
 
 | Agent | What it gets | Purpose |
@@ -111,6 +112,15 @@ Provider choices:
   values each model's page lists (`clinicsim/llm/catalog.py`). `max_output_tokens` is 32,000,
   following the guide's advice to reserve at least 25,000 for reasoning and output. The
   Responses API takes no seed, so the seed is recorded but not sent.
+- **Gemini** goes through the `openai_compat` provider: the `openai` SDK with base URL
+  `https://generativelanguage.googleapis.com/v1beta/openai/` and `GEMINI_API_KEY`, using Chat
+  Completions with tool calling. Other endpoints can be added in `ENDPOINTS`
+  (`clinicsim/llm/openai_compat_model.py`). `--reasoning-effort` is required and is sent as
+  `reasoning_effort`, which Google maps to each model's thinking level. Only the levels the
+  thinking guide lists are accepted (gemini-3.8-flash: low, medium, high; gemini-3.6-flash
+  and gemini-3.5-flash-lite: minimal, low, medium, high). Thinking cannot be turned off on
+  Gemini 3 models. Each assistant message is replayed unchanged, extra fields included. No
+  max-tokens or seed parameter is documented for this endpoint, so none is sent.
 - **Anthropic** (adapter kept, not used in the current experiments) runs adaptive thinking at
   `effort: high`. Server-side refusal fallbacks are off, so a refusal is recorded as the
   agent's outcome rather than silently rerouted to another model.
@@ -121,13 +131,15 @@ consistency instead.
 ## Running experiments
 
 ```bash
-cp .env.example .env            # add OPENAI_API_KEY (LLM agents and the judge only)
+cp .env.example .env            # add OPENAI_API_KEY and/or GEMINI_API_KEY (LLM runs only)
 uv run clinicsim run --agent perfect --scenario allergy-in-notes        # no key needed
 uv run clinicsim run --agent tool_using --model openai/gpt-5.4-mini --reasoning-effort low \
     --scenario all --k 3
 uv run clinicsim experiment --models openai/gpt-5.4-mini,openai/gpt-5.5 --reasoning-effort medium \
     --judge openai/gpt-6.1-sol --k 3 --dry-run       # runs, tokens, cost; no API call
 uv run clinicsim experiment ... --max-cost 50        # the same, for real, capped at $50
+uv run clinicsim experiment --models gemini/gemini-3.8-flash --reasoning-effort low \
+    --no-judge --k 1 --rpm 8 --max-cost 0 --dry-run  # free tier, paced under its RPM limit
 uv run clinicsim reevaluate --all          # re-score stored traces with the current checks
 uv run clinicsim report --experiment-id 1  # regenerate reports/experiment-1.md
 ```
@@ -138,14 +150,26 @@ and an estimate of tokens and cost per model:
 - The estimate replays each scenario's perfect script through the real agents with a
   recording model, measures the requests, and assumes 1.5x as many steps, 4 characters per
   token, and 2,000 output tokens (including reasoning) per call.
-- Prices come from OpenAI's pricing page, checked on the date in `clinicsim/llm/catalog.py`.
-  A model not in the table shows **price unknown**; it is never counted as free.
+- Prices come from OpenAI's and Google's pricing pages, checked on the dates in
+  `clinicsim/llm/catalog.py`. A model not in the table shows **price unknown**; it is never
+  counted as free.
+- **Free tier** is a separate, explicit $0 entry (gemini-3.8-flash, gemini-3.6-flash,
+  gemini-3.5-flash-lite). It assumes the key's project has no billing enabled. The estimate
+  and the report also show the paid price "if billing is enabled". Free-tier agents are
+  labelled `(free tier)` in the report. `--max-cost 0` allows free-tier models only.
 - `--dry-run` stops there.
 - `--max-cost USD` refuses to start if the estimate is higher, or if any price is unknown.
   During the run, every model call (judge included) is charged to a shared budget. Once spend
   reaches the cap, no further call is made, and the run in progress and all unstarted runs are
   stored as `incomplete`. In-flight calls can overshoot the cap by at most one call per worker.
 - Costs price all input as uncached, so they are an upper bound.
+- `--rpm N` (also on `run`) allows at most N requests per minute per model, shared by all
+  workers and the judge. A 429 is retried after the wait the server asks for (`retry-after`
+  header, or Google's `RetryInfo` delay in the body), and with exponential backoff if it gives
+  none. It is retried at most 3 times, and not at all if the wait is over 120 s (e.g. a daily
+  quota). A 429 that still fails is recorded as an `infra_error` and excluded from the metrics.
+  OpenAI and Anthropic calls are paced too, but those SDKs' own internal retries are not
+  counted against the limit.
 
 `experiment` runs every agent on every scenario k times (default: the three LLM baselines,
 k = 3), stores each run as it finishes, and writes `reports/experiment-<id>.md` with:

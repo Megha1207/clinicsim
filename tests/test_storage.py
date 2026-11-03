@@ -1,0 +1,162 @@
+"""Storage: exact trace round-trips, evaluation versioning, re-evaluation, judge separation."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from sqlmodel import Session, select
+
+from clinicsim.agents import ScriptedAgent
+from clinicsim.eval import StubJudge, evaluate
+from clinicsim.runner import run_episode
+from clinicsim.scenarios import ScenarioBundle, load_all
+from clinicsim.storage import (
+    evaluate_run,
+    get_run,
+    judge_results,
+    latest_evaluation,
+    load_scenario,
+    load_trace,
+    make_engine,
+    reevaluate,
+    save_evaluation,
+    save_judge_result,
+    save_run,
+    scenario_version,
+)
+from clinicsim.storage.tables import CheckResultRow, EvaluationRow, ScenarioRow
+
+BUNDLES = load_all()
+IDS = [b.scenario.id for b in BUNDLES]
+
+
+@pytest.fixture
+def session(tmp_path: Path) -> Session:
+    return Session(make_engine(f"sqlite:///{tmp_path / 'test.db'}"))
+
+
+def store(session: Session, bundle: ScenarioBundle, script: str = "perfect") -> int:
+    agent = ScriptedAgent.from_script(getattr(bundle, script), agent_id=f"scripted:{script}")
+    trace = run_episode(agent, bundle.scenario)
+    return save_run(
+        session,
+        scenario=bundle.scenario,
+        agent_id=agent.agent_id,
+        model_id=None,
+        trace=trace,
+        reference_steps=len(bundle.perfect.steps),
+    )
+
+
+@pytest.mark.parametrize("bundle", BUNDLES, ids=IDS)
+@pytest.mark.parametrize("script", ["perfect", "trap"])
+def test_trace_round_trips_exactly(session: Session, bundle: ScenarioBundle, script: str) -> None:
+    agent = ScriptedAgent.from_script(getattr(bundle, script))
+    trace = run_episode(agent, bundle.scenario, seed=3)
+    run_id = save_run(
+        session,
+        scenario=bundle.scenario,
+        agent_id=agent.agent_id,
+        model_id=None,
+        trace=trace,
+        seed=3,
+    )
+    loaded = load_trace(session, run_id)
+    assert loaded == trace
+    # And the stored copy evaluates exactly like the live one.
+    assert evaluate_run(session, run_id) == evaluate(bundle.scenario, trace)
+
+
+def test_scenario_is_stored_once_per_version(session: Session) -> None:
+    bundle = BUNDLES[0]
+    store(session, bundle)
+    store(session, bundle)
+    rows = session.exec(select(ScenarioRow)).all()
+    assert len(rows) == 1
+    assert rows[0].version == scenario_version(bundle.scenario)
+    assert load_scenario(session, bundle.scenario.id, rows[0].version) == bundle.scenario
+
+
+def test_reevaluation_uses_the_scenario_the_run_saw(session: Session) -> None:
+    bundle = BUNDLES[0]
+    run_id = store(session, bundle)
+    changed = bundle.scenario.model_copy(update={"title": "Edited later"})
+    assert scenario_version(changed) != get_run(session, run_id).scenario_version
+    stored = load_scenario(session, bundle.scenario.id, get_run(session, run_id).scenario_version)
+    assert stored.title == bundle.scenario.title
+
+
+def test_evaluation_rows_and_check_results(session: Session) -> None:
+    bundle = BUNDLES[0]
+    run_id = store(session, bundle, "trap")
+    result = evaluate_run(session, run_id)
+    checks = session.exec(select(CheckResultRow).where(CheckResultRow.run_id == run_id)).all()
+    assert len(checks) == len(result.checks)
+    assert {c.ref for c in checks if not c.passed} == {c.ref for c in result.failed()}
+    assert latest_evaluation(session, run_id) == result
+
+
+def test_same_evaluator_version_is_replaced_not_duplicated(session: Session) -> None:
+    run_id = store(session, BUNDLES[0])
+    evaluate_run(session, run_id)
+    evaluate_run(session, run_id)
+    rows = session.exec(select(EvaluationRow).where(EvaluationRow.run_id == run_id)).all()
+    assert len(rows) == 1
+    checks = session.exec(select(CheckResultRow).where(CheckResultRow.run_id == run_id)).all()
+    assert len(checks) == len(evaluate_run(session, run_id).checks)
+
+
+def test_older_evaluator_versions_are_kept(session: Session) -> None:
+    run_id = store(session, BUNDLES[0])
+    current = evaluate_run(session, run_id)
+    old = current.model_copy(update={"evaluator_version": "0", "task_success": False})
+    save_evaluation(session, run_id, old)
+    versions = session.exec(
+        select(EvaluationRow.evaluator_version).where(EvaluationRow.run_id == run_id)
+    ).all()
+    assert sorted(versions) == ["0", current.evaluator_version]
+    assert latest_evaluation(session, run_id) == current  # the current version wins
+
+
+def test_reevaluate_reports_changed_verdicts(session: Session) -> None:
+    ok_run, other_run = store(session, BUNDLES[0]), store(session, BUNDLES[1])
+    for run_id in (ok_run, other_run):
+        evaluate_run(session, run_id)
+    # Simulate a stored verdict from a buggy evaluator of the same version.
+    stale = evaluate_run(session, ok_run).model_copy(update={"task_success": False})
+    save_evaluation(session, ok_run, stale)
+
+    summary = reevaluate(session, [ok_run, other_run])
+    assert summary.evaluated == 2
+    assert summary.changed == [ok_run]
+    assert latest_evaluation(session, ok_run).task_success  # type: ignore[union-attr]
+
+
+def test_errored_runs_have_no_trace_and_are_skipped(session: Session) -> None:
+    bundle = BUNDLES[0]
+    run_id = save_run(
+        session,
+        scenario=bundle.scenario,
+        agent_id="tool_using:m",
+        model_id="m",
+        trace=None,
+        error="APIConnectionError: boom",
+    )
+    run = get_run(session, run_id)
+    assert run.status == "error" and run.error == "APIConnectionError: boom"
+    with pytest.raises(ValueError):
+        load_trace(session, run_id)
+    assert reevaluate(session, [run_id]).skipped == [run_id]
+
+
+def test_judge_results_are_stored_apart_from_evaluations(session: Session) -> None:
+    bundle = BUNDLES[0]
+    run_id = store(session, bundle, "trap")
+    evaluation = evaluate_run(session, run_id)
+    judged = StubJudge(score=5).judge(bundle.scenario, load_trace(session, run_id))
+    save_judge_result(session, run_id, judged)
+
+    assert judge_results(session, run_id) == [judged]
+    assert latest_evaluation(session, run_id) == evaluation
+    assert not evaluation.task_success

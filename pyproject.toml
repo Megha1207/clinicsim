@@ -5,8 +5,11 @@ description = "A stateful clinical-workflow simulation environment and agent ben
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "anthropic>=2.4.0",
+    "openai>=3.42.1",
     "pydantic>=2.9",
     "pyyaml>=6.0.3",
+    "sqlmodel>=0.0.48",
     "typer>=0.27.3",
     "uvicorn>=0.54.0",
 ]
@@ -40,7 +43,7 @@ select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
 [tool.mypy]
 python_version = "3.11"
 strict = true
-files = ["clinicsim/core", "clinicsim/eval"]
+files = ["clinicsim"]
 plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]

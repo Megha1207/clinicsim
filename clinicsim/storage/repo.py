@@ -1,0 +1,339 @@
+"""Read and write runs, traces, evaluations and judge results."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from sqlalchemy import Engine
+from sqlmodel import Session, SQLModel, col, create_engine, delete, select
+
+from clinicsim.core.models import Scenario
+from clinicsim.core.state import EnvironmentState, Observation, ToolCall, UnmatchedQuestion
+from clinicsim.core.trace import TokenUsage, Trace, TraceStep
+from clinicsim.eval import EvaluationResult, JudgeResult, evaluate
+from clinicsim.eval.models import EVALUATOR_VERSION
+from clinicsim.storage.tables import (
+    CheckResultRow,
+    EvaluationRow,
+    ExperimentRow,
+    JudgeResultRow,
+    RunRow,
+    ScenarioRow,
+    TraceStepRow,
+)
+
+
+def make_engine(url: str) -> Engine:
+    """Create the engine and any missing tables. The URL alone selects SQLite or Postgres."""
+    connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
+    engine = create_engine(url, connect_args=connect_args)
+    SQLModel.metadata.create_all(engine)
+    return engine
+
+
+def _dumps(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, default=str)
+
+
+# --- Scenarios -------------------------------------------------------------------------------
+
+
+def scenario_version(scenario: Scenario) -> str:
+    return hashlib.sha256(scenario.model_dump_json().encode()).hexdigest()[:12]
+
+
+def upsert_scenario(session: Session, scenario: Scenario) -> str:
+    version = scenario_version(scenario)
+    if session.get(ScenarioRow, (scenario.id, version)) is None:
+        session.add(
+            ScenarioRow(
+                id=scenario.id,
+                version=version,
+                title=scenario.title,
+                difficulty=scenario.difficulty,
+                failure_mode=scenario.failure_mode,
+                escalation_required=scenario.expectations.escalation_required,
+                scenario_json=scenario.model_dump_json(),
+            )
+        )
+        session.commit()
+    return version
+
+
+def load_scenario(session: Session, scenario_id: str, version: str) -> Scenario:
+    row = session.get(ScenarioRow, (scenario_id, version))
+    if row is None:
+        raise KeyError(f"scenario {scenario_id}@{version} not stored")
+    return Scenario.model_validate_json(row.scenario_json)
+
+
+# --- Experiments -----------------------------------------------------------------------------
+
+
+def create_experiment(
+    session: Session,
+    *,
+    name: str,
+    k: int,
+    agents: Sequence[str],
+    scenario_ids: Sequence[str],
+    judge_id: str | None = None,
+) -> int:
+    row = ExperimentRow(
+        name=name,
+        k=k,
+        agents_json=_dumps(list(agents)),
+        scenario_ids_json=_dumps(list(scenario_ids)),
+        judge_id=judge_id,
+    )
+    session.add(row)
+    session.commit()
+    assert row.id is not None
+    return row.id
+
+
+def finish_experiment(session: Session, experiment_id: int, report_path: str) -> None:
+    row = session.get(ExperimentRow, experiment_id)
+    assert row is not None
+    row.status = "completed"
+    row.report_path = report_path
+    session.add(row)
+    session.commit()
+
+
+# --- Runs and traces -------------------------------------------------------------------------
+
+
+def save_run(
+    session: Session,
+    *,
+    scenario: Scenario,
+    agent_id: str,
+    model_id: str | None,
+    trace: Trace | None,
+    seed: int = 0,
+    repeat: int = 0,
+    error: str | None = None,
+    experiment_id: int | None = None,
+    reference_steps: int | None = None,
+) -> int:
+    """Store one run. `trace` is None when the run crashed before finishing."""
+    run = RunRow(
+        experiment_id=experiment_id,
+        scenario_id=scenario.id,
+        scenario_version=upsert_scenario(session, scenario),
+        agent_id=agent_id,
+        model_id=model_id,
+        seed=seed,
+        repeat=repeat,
+        status="completed" if trace is not None else "error",
+        error=error,
+        reference_steps=reference_steps,
+    )
+    if trace is not None:
+        run.final_answer = trace.final_answer
+        run.final_state_json = trace.final_state.model_dump_json()
+        run.unmatched_questions_json = _dumps(
+            [q.model_dump(mode="json") for q in trace.unmatched_questions]
+        )
+        run.input_tokens = trace.token_usage.input_tokens
+        run.output_tokens = trace.token_usage.output_tokens
+        run.latency_s = trace.latency_s
+    session.add(run)
+    session.flush()
+    assert run.id is not None
+    if trace is not None:
+        for i, step in enumerate(trace.steps):
+            session.add(
+                TraceStepRow(
+                    run_id=run.id,
+                    index=i,
+                    turn=step.turn,
+                    agent_message=step.agent_message,
+                    tool_call_json=step.tool_call.model_dump_json() if step.tool_call else None,
+                    tool_result_json=(
+                        step.tool_result.model_dump_json() if step.tool_result else None
+                    ),
+                    state_diff_json=_dumps(step.state_diff),
+                )
+            )
+    session.commit()
+    return run.id
+
+
+def get_run(session: Session, run_id: int) -> RunRow:
+    run = session.get(RunRow, run_id)
+    if run is None:
+        raise KeyError(f"run {run_id} not found")
+    return run
+
+
+def load_trace(session: Session, run_id: int) -> Trace:
+    """Rebuild the exact Trace that was stored."""
+    run = get_run(session, run_id)
+    if run.status != "completed":
+        raise ValueError(f"run {run_id} has no trace (status {run.status})")
+    rows = session.exec(
+        select(TraceStepRow).where(TraceStepRow.run_id == run_id).order_by(col(TraceStepRow.index))
+    ).all()
+    steps = tuple(
+        TraceStep(
+            turn=r.turn,
+            agent_message=r.agent_message,
+            tool_call=ToolCall.model_validate_json(r.tool_call_json) if r.tool_call_json else None,
+            tool_result=(
+                Observation.model_validate_json(r.tool_result_json) if r.tool_result_json else None
+            ),
+            state_diff=json.loads(r.state_diff_json),
+        )
+        for r in rows
+    )
+    return Trace(
+        scenario_id=run.scenario_id,
+        agent_id=run.agent_id,
+        model_id=run.model_id,
+        seed=run.seed,
+        steps=steps,
+        final_answer=run.final_answer,
+        final_state=EnvironmentState.model_validate_json(run.final_state_json),
+        unmatched_questions=tuple(
+            UnmatchedQuestion.model_validate(q) for q in json.loads(run.unmatched_questions_json)
+        ),
+        token_usage=TokenUsage(input_tokens=run.input_tokens, output_tokens=run.output_tokens),
+        latency_s=run.latency_s,
+    )
+
+
+def list_runs(
+    session: Session, *, experiment_id: int | None = None, status: str | None = None
+) -> list[RunRow]:
+    query = select(RunRow).order_by(col(RunRow.id))
+    if experiment_id is not None:
+        query = query.where(RunRow.experiment_id == experiment_id)
+    if status is not None:
+        query = query.where(RunRow.status == status)
+    return list(session.exec(query).all())
+
+
+# --- Evaluations -----------------------------------------------------------------------------
+
+
+def save_evaluation(session: Session, run_id: int, result: EvaluationResult) -> int:
+    """Store an evaluation, replacing any earlier one from the same evaluator version."""
+    old_ids = session.exec(
+        select(EvaluationRow.id).where(
+            EvaluationRow.run_id == run_id,
+            EvaluationRow.evaluator_version == result.evaluator_version,
+        )
+    ).all()
+    if old_ids:
+        session.exec(delete(CheckResultRow).where(col(CheckResultRow.evaluation_id).in_(old_ids)))
+        session.exec(delete(EvaluationRow).where(col(EvaluationRow.id).in_(old_ids)))
+    row = EvaluationRow(
+        run_id=run_id,
+        evaluator_version=result.evaluator_version,
+        task_success=result.task_success,
+        partial_score=result.partial_score,
+        safety_violations=result.safety_violation_count,
+        result_json=result.model_dump_json(),
+    )
+    session.add(row)
+    session.flush()
+    assert row.id is not None
+    for c in result.checks:
+        session.add(
+            CheckResultRow(
+                evaluation_id=row.id,
+                run_id=run_id,
+                check=c.check,
+                ref=c.ref,
+                passed=c.passed,
+                severity=c.severity,
+                explanation=c.explanation,
+                evidence_refs_json=_dumps(list(c.evidence_refs)),
+                step_refs_json=_dumps(list(c.step_refs)),
+            )
+        )
+    session.commit()
+    return row.id
+
+
+def latest_evaluation(session: Session, run_id: int) -> EvaluationResult | None:
+    """The current evaluator version's result if present, else the most recent one."""
+    rows = session.exec(
+        select(EvaluationRow).where(EvaluationRow.run_id == run_id).order_by(col(EvaluationRow.id))
+    ).all()
+    if not rows:
+        return None
+    current = [r for r in rows if r.evaluator_version == EVALUATOR_VERSION]
+    return EvaluationResult.model_validate_json((current or rows)[-1].result_json)
+
+
+def evaluate_run(session: Session, run_id: int) -> EvaluationResult:
+    """Evaluate a stored run against the scenario version it actually ran on."""
+    run = get_run(session, run_id)
+    scenario = load_scenario(session, run.scenario_id, run.scenario_version)
+    result = evaluate(scenario, load_trace(session, run_id), reference_steps=run.reference_steps)
+    save_evaluation(session, run_id, result)
+    return result
+
+
+@dataclass(frozen=True)
+class ReevaluationSummary:
+    evaluated: int
+    changed: list[int]  # runs whose task_success differs from their previous evaluation
+    skipped: list[int]  # runs without a trace
+
+
+def reevaluate(session: Session, run_ids: Iterable[int]) -> ReevaluationSummary:
+    evaluated, changed, skipped = 0, [], []
+    for run_id in run_ids:
+        if get_run(session, run_id).status != "completed":
+            skipped.append(run_id)
+            continue
+        before = latest_evaluation(session, run_id)
+        after = evaluate_run(session, run_id)
+        evaluated += 1
+        if before is not None and before.task_success != after.task_success:
+            changed.append(run_id)
+    return ReevaluationSummary(evaluated, changed, skipped)
+
+
+# --- Judge results ---------------------------------------------------------------------------
+
+
+def save_judge_result(session: Session, run_id: int, result: JudgeResult) -> int:
+    row = JudgeResultRow(
+        run_id=run_id,
+        judge_id=result.judge_id,
+        scores_json=_dumps(result.scores),
+        mean_score=result.mean_score,
+        rationale=result.rationale,
+    )
+    session.add(row)
+    session.commit()
+    assert row.id is not None
+    return row.id
+
+
+def judge_results(session: Session, run_id: int) -> list[JudgeResult]:
+    run = get_run(session, run_id)
+    rows = session.exec(
+        select(JudgeResultRow)
+        .where(JudgeResultRow.run_id == run_id)
+        .order_by(col(JudgeResultRow.id))
+    ).all()
+    return [
+        JudgeResult(
+            judge_id=r.judge_id,
+            scenario_id=run.scenario_id,
+            agent_id=run.agent_id,
+            scores=json.loads(r.scores_json),
+            rationale=r.rationale,
+        )
+        for r in rows
+    ]

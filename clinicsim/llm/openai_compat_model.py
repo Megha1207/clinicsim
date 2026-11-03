@@ -1,13 +1,32 @@
 """Chat Completions adapter for OpenAI-compatible endpoints (provider `openai_compat`).
 
 Uses the `openai` SDK with another base URL and API key. Each endpoint is registered in
-ENDPOINTS under the prefix used in model specs, e.g. `gemini/gemini-3.8-flash`.
+ENDPOINTS under the prefix used in model specs, e.g. `gemini/gemini-3.8-flash`. Specs split on
+the first slash only, since some model ids contain one (`groq/openai/gpt-oss-120b`).
 
 Gemini (https://aistudio.google.com/docs/openai, checked 2026-11-04):
 - tools use the Chat Completions `{"type": "function", "function": {...}}` shape;
 - `reasoning_effort` maps to the model's thinking level; it cannot turn thinking off on
   Gemini 3 models;
 - no max-tokens or seed parameter is documented, so none is sent.
+
+Groq (https://console.groq.com/docs/openai, /docs/reasoning, /docs/tool-use,
+/docs/rate-limits, checked 2026-11-04):
+- base URL https://api.groq.com/openai/v1; `logprobs`, `logit_bias`, `top_logprobs`,
+  `messages[].name` and `n` other than 1 are rejected with a 400 (none is sent);
+- tools use the same Chat Completions shape; openai/gpt-oss-120b supports tool use but not
+  parallel tool calls (`parallel_tool_calls` is not sent);
+- `reasoning_effort` is low, medium or high for GPT-OSS; reasoning comes back in the
+  message's `reasoning` field and is replayed with the rest of the message;
+- a 429 carries `retry-after` in seconds; `x-ratelimit-*` headers report the daily request
+  and per-minute token budgets (not read: the retry-after hint is enough).
+
+Ollama (https://docs.ollama.com/api/openai-compatibility, checked 2026-11-04), local only:
+- base URL http://localhost:11434/v1/; the SDK needs some API key, which Ollama ignores;
+- `tools` are supported, `tool_choice` is not (so it is not sent); `reasoning_effort` takes
+  model-defined names, so it is optional and sent unchecked when given;
+- if nothing is listening there, the call fails at once with an LLMConfigError saying
+  Ollama is not running, instead of an infra_error per run.
 
 The assistant message of each response is replayed unchanged on the next request (extra
 fields included, so any provider-specific data such as thought signatures survives).
@@ -59,8 +78,13 @@ __all__ = ["MAX_RETRY_WAIT_SECONDS", "OpenAICompatChatModel"]
 class Endpoint:
     name: str  # the prefix in model specs
     base_url: str
-    api_key_env: str
+    api_key_env: str | None  # None: no key (a local server)
     docs: str
+    local: bool = False  # runs on this machine: a refused connection means it is not running
+    effort_required: bool = True  # False: model-defined efforts, optional and unchecked
+    sends_tool_choice: bool = True
+    start_hint: str = ""  # local endpoints: how to start the server
+    pull_hint: str = ""  # local endpoints: how to fetch a missing model ({model})
 
 
 ENDPOINTS: dict[str, Endpoint] = {
@@ -69,6 +93,23 @@ ENDPOINTS: dict[str, Endpoint] = {
         base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
         api_key_env="GEMINI_API_KEY",
         docs="https://aistudio.google.com/docs/openai",
+    ),
+    "groq": Endpoint(
+        name="groq",
+        base_url="https://api.groq.com/openai/v1",
+        api_key_env="GROQ_API_KEY",
+        docs="https://console.groq.com/docs/openai",
+    ),
+    "ollama": Endpoint(
+        name="ollama",
+        base_url="http://localhost:11434/v1",
+        api_key_env=None,
+        docs="https://docs.ollama.com/api/openai-compatibility",
+        local=True,
+        effort_required=False,
+        sends_tool_choice=False,
+        start_hint="start it with `ollama serve` (or open the Ollama app)",
+        pull_hint="fetch it with `ollama pull {model}`",
     ),
 }
 
@@ -90,11 +131,13 @@ class OpenAICompatChatModel:
         endpoint: Endpoint,
         model_id: str,
         *,
-        reasoning_effort: str,
+        reasoning_effort: str | None,
         client: Any = None,
         limiter: RateLimiter | None = None,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
+        if not reasoning_effort and endpoint.effort_required:
+            raise LLMConfigError(f"{endpoint.name}/{model_id} needs an explicit reasoning effort")
         info = CATALOGS.get(endpoint.name, {}).get(model_id)
         if info and reasoning_effort not in info.reasoning_efforts:
             raise LLMConfigError(
@@ -110,9 +153,14 @@ class OpenAICompatChatModel:
         # Replay raw messages only to the same endpoint that produced them.
         self.source = f"{PROVIDER}:{endpoint.name}"
         if client is None:
-            key = os.environ.get(endpoint.api_key_env)
-            if not key:
-                raise LLMConfigError(f"{endpoint.api_key_env} is not set ({endpoint.name} models)")
+            if endpoint.api_key_env is None:
+                key = endpoint.name  # required by the SDK, ignored by the server
+            else:
+                key = os.environ.get(endpoint.api_key_env) or ""
+                if not key:
+                    raise LLMConfigError(
+                        f"{endpoint.api_key_env} is not set ({endpoint.name} models)"
+                    )
             import openai
 
             client = openai.OpenAI(api_key=key, base_url=endpoint.base_url, max_retries=0)
@@ -127,11 +175,9 @@ class OpenAICompatChatModel:
         wire: list[dict[str, Any]] = [{"role": "system", "content": system}]
         for m in messages:
             wire += self._wire(m)
-        kwargs: dict[str, Any] = {
-            "model": self.model_id,
-            "messages": wire,
-            "reasoning_effort": self.reasoning_effort,
-        }
+        kwargs: dict[str, Any] = {"model": self.model_id, "messages": wire}
+        if self.reasoning_effort:
+            kwargs["reasoning_effort"] = self.reasoning_effort
         if tools:
             kwargs["tools"] = [
                 {
@@ -144,7 +190,8 @@ class OpenAICompatChatModel:
                 }
                 for t in tools
             ]
-            kwargs["tool_choice"] = "auto"
+            if self.endpoint.sends_tool_choice:
+                kwargs["tool_choice"] = "auto"
         response = self._create(kwargs)
         if not response.choices:
             raise _empty_response_error(self.endpoint, response)
@@ -179,13 +226,16 @@ class OpenAICompatChatModel:
             try:
                 return self._client.chat.completions.create(**kwargs)
             except (openai.AuthenticationError, openai.PermissionDeniedError) as exc:
+                check = f" (check {self.endpoint.api_key_env})" if self.endpoint.api_key_env else ""
                 raise LLMConfigError(
-                    f"{self.endpoint.name} credentials rejected "
-                    f"(check {self.endpoint.api_key_env}): {exc}"
+                    f"{self.endpoint.name} credentials rejected{check}: {exc}"
                 ) from exc
             except openai.NotFoundError as exc:
+                hint = self.endpoint.pull_hint.format(model=self.model_id)
                 raise LLMConfigError(
-                    f"Unknown {self.endpoint.name} model {self.model_id!r}: {exc}"
+                    f"Unknown {self.endpoint.name} model {self.model_id!r}"
+                    + (f"; {hint}" if hint else "")
+                    + f": {exc}"
                 ) from exc
             except openai.RateLimitError as exc:
                 wait = retry_after_seconds(exc)
@@ -205,7 +255,14 @@ class OpenAICompatChatModel:
                     raise  # an infra_error (unavailable for a 503) for this run
                 server_errors += 1
                 self._sleep(wait)
-            except openai.APIConnectionError:  # incl. timeouts
+            except openai.APIConnectionError as exc:  # incl. timeouts
+                if self.endpoint.local and not isinstance(exc, openai.APITimeoutError):
+                    # Nothing listening: a setup problem for the whole experiment, not a
+                    # per-run infra error. (A timeout means it is running, just slow.)
+                    raise LLMConfigError(
+                        f"{self.endpoint.name} is not running at {self.endpoint.base_url} "
+                        f"({exc}); {self.endpoint.start_hint}, then rerun"
+                    ) from exc
                 if connection_errors >= CONNECTION_RETRIES:
                     raise
                 self._sleep(BACKOFF_SECONDS * 2**connection_errors)
@@ -252,17 +309,26 @@ def _empty_response_error(endpoint: Endpoint, response: Any) -> Exception:
     import httpx2
     import openai
 
-    request = httpx2.Request("POST", endpoint.base_url + "chat/completions")
+    request = httpx2.Request("POST", endpoint.base_url.rstrip("/") + "/chat/completions")
     return openai.APIError(f"response with no choices: {response!r}"[:500], request, body=None)
 
 
-def describe(endpoint: Endpoint, model_id: str, reasoning_effort: str) -> dict[str, str]:
+def describe(endpoint: Endpoint, model_id: str, reasoning_effort: str | None) -> dict[str, str]:
     """The request settings, for the report header. Needs no client or key."""
-    verified = model_id in CATALOGS.get(endpoint.name, {})
+    if not endpoint.effort_required:
+        effort = (
+            f"{reasoning_effort} (model-defined; not checked)"
+            if reasoning_effort
+            else "not sent (model default)"
+        )
+    else:
+        verified = model_id in CATALOGS.get(endpoint.name, {})
+        effort = (reasoning_effort or "unset") + (
+            "" if verified else " (model not in catalog; unverified)"
+        )
     return {
         "api": f"Chat Completions via {PROVIDER} ({endpoint.base_url})",
-        "reasoning_effort": reasoning_effort
-        + ("" if verified else " (model not in catalog; unverified)"),
-        "seed": "not sent (not documented for this endpoint)",
-        "max_tokens": "not sent (model default; no parameter documented for this endpoint)",
+        "reasoning_effort": effort,
+        "seed": "not sent",
+        "max_tokens": "not sent (model default)",
     }

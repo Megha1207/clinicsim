@@ -18,7 +18,7 @@ from clinicsim.llm.pacing import retry_after_seconds
 # as an exhausted quota rather than a passing rate limit.
 MAX_RETRY_WAIT_SECONDS = 120.0
 MAX_ERROR_CHARS = 300
-KEY_ENV_VARS = ("OPENAI_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY")
+KEY_ENV_VARS = ("OPENAI_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "ANTHROPIC_API_KEY")
 # Infra error kinds that mean the model cannot serve requests for now; several in a row trip
 # the circuit breaker.
 OUTAGE_KINDS = frozenset({"unavailable", "quota"})
@@ -27,6 +27,7 @@ OUTAGE_KINDS = frozenset({"unavailable", "quota"})
 _REDACTIONS = (
     re.compile(r"AIza[0-9A-Za-z_\-]{20,}"),  # Google API keys
     re.compile(r"\bsk-[A-Za-z0-9_\-]{16,}"),  # OpenAI / Anthropic keys
+    re.compile(r"\bgsk_[A-Za-z0-9]{16,}"),  # Groq keys
     re.compile(r"(?i)\bbearer\s+([^\s\"',]+)"),
     re.compile(r"(?i)[?&](?:key|api_key|apikey|access_token|token)=([^&\s\"']+)"),
     re.compile(

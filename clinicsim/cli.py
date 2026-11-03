@@ -48,8 +48,8 @@ DbOption = Annotated[
 EffortOption = Annotated[
     str | None,
     typer.Option(
-        help="Reasoning effort for OpenAI and Gemini models (required for them; defaults "
-        "differ by model)."
+        help="Reasoning effort for OpenAI, Gemini and Groq models (required for them; "
+        "defaults differ by model). Optional for Ollama, where values are model-defined."
     ),
 ]
 RpmOption = Annotated[

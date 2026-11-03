@@ -88,7 +88,9 @@ miss a fabrication but must not accuse a correct answer.
 
 LLM providers sit behind one provider-neutral `ChatModel` interface (`clinicsim/llm/`), with
 Anthropic, OpenAI and OpenAI-compatible (`openai_compat`) adapters. Models are named
-`provider/model-id`, e.g. `openai/gpt-5.5` or `gemini/gemini-3.8-flash`.
+`provider/model-id`, e.g. `openai/gpt-5.5`, `gemini/gemini-3.8-flash`,
+`groq/openai/gpt-oss-120b` or `ollama/qwen3:8b`. The spec is split on the first slash only, so
+model ids that contain a slash (Groq's `openai/gpt-oss-120b`) work as written.
 There is no default model anywhere: every command that runs an LLM must be told which one.
 
 | Agent | What it gets | Purpose |
@@ -121,6 +123,18 @@ Provider choices:
   and gemini-3.5-flash-lite: minimal, low, medium, high). Thinking cannot be turned off on
   Gemini 3 models. Each assistant message is replayed unchanged, extra fields included. No
   max-tokens or seed parameter is documented for this endpoint, so none is sent.
+- **Groq** also goes through `openai_compat`: base URL `https://api.groq.com/openai/v1` and
+  `GROQ_API_KEY`. Tool calling uses the same Chat Completions shape (openai/gpt-oss-120b does
+  not do parallel tool calls, and none is requested). `--reasoning-effort` is required and must
+  be low, medium or high, the values Groq's reasoning guide lists for GPT-OSS. Its reasoning
+  comes back in the message's `reasoning` field and is replayed with the message. A 429's
+  `retry-after` header (seconds) is honoured as for Gemini.
+- **Ollama** (local) goes through `openai_compat` too: base URL `http://localhost:11434/v1`,
+  no key. `--reasoning-effort` is optional (its values are model-defined) and is sent unchecked
+  when given; `tool_choice` is not sent, since Ollama does not support it. If Ollama is not
+  running, the command stops at the first call with a message saying so (exit code 2) instead
+  of recording infra errors. A model that is not pulled is a config error too, with the
+  `ollama pull` command to fix it.
 - **Anthropic** (adapter kept, not used in the current experiments) runs adaptive thinking at
   `effort: high`. Server-side refusal fallbacks are off, so a refusal is recorded as the
   agent's outcome rather than silently rerouted to another model.
@@ -131,7 +145,7 @@ consistency instead.
 ## Running experiments
 
 ```bash
-cp .env.example .env            # add OPENAI_API_KEY and/or GEMINI_API_KEY (LLM runs only)
+cp .env.example .env            # add OPENAI_API_KEY, GEMINI_API_KEY and/or GROQ_API_KEY
 uv run clinicsim run --agent perfect --scenario allergy-in-notes        # no key needed
 uv run clinicsim run --agent tool_using --model openai/gpt-5.4-mini --reasoning-effort low \
     --scenario all --k 3
@@ -154,9 +168,11 @@ and an estimate of tokens and cost per model:
   `clinicsim/llm/catalog.py`. A model not in the table shows **price unknown**; it is never
   counted as free.
 - **Free tier** is a separate, explicit $0 entry (gemini-3.8-flash, gemini-3.6-flash,
-  gemini-3.5-flash-lite). It assumes the key's project has no billing enabled. The estimate
+  gemini-3.5-flash-lite, and Groq's openai/gpt-oss-120b). It assumes the key's project has no billing enabled. The estimate
   and the report also show the paid price "if billing is enabled". Free-tier agents are
-  labelled `(free tier)` in the report. `--max-cost 0` allows free-tier models only.
+  labelled `(free tier)` in the report. `--max-cost 0` allows free-tier and local models only.
+- **Local** models (any `ollama/...`) are $0, labelled `(local)`; hardware and power are not
+  counted.
 - `--dry-run` stops there.
 - `--max-cost USD` refuses to start if the estimate is higher, or if any price is unknown.
   During the run, every model call (judge included) is charged to a shared budget. Once spend
@@ -168,7 +184,7 @@ and an estimate of tokens and cost per model:
   header, or Google's `RetryInfo` delay in the body), and with exponential backoff if it gives
   none. It is retried at most 3 times, and not at all if the wait is over 120 s (e.g. a daily
   quota). A 429 that still fails is recorded as an `infra_error` and excluded from the metrics.
-  For Gemini, 5xx responses (e.g. a 503 "model is overloaded") are retried for about two
+  For Gemini, Groq and Ollama, 5xx responses (e.g. a 503 "model is overloaded") are retried for about two
   minutes (waits of 4, 8, 16, 32 and 60 s, or the server's `retry-after`). 400-type errors
   other than 429 are never retried. OpenAI and Anthropic calls are paced too, but those SDKs'
   own internal retries are not counted against the limit.

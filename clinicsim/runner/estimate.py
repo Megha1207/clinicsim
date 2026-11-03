@@ -180,6 +180,8 @@ def describe(estimates: Sequence[ModelEstimate]) -> list[str]:
         cost = _money(e.cost)
         if e.price and e.price.free_tier:
             cost += f" (free tier; if billing is enabled: {_money(e.cost_if_billed)})"
+        elif e.price and e.price.local:
+            cost += " (local)"
         lines.append(
             f"  {e.model:<34} {e.calls:>6,} calls  {e.usage.input_tokens:>12,} in  "
             f"{e.usage.output_tokens:>11,} out  {cost}"

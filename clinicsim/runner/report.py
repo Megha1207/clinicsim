@@ -156,6 +156,8 @@ def _spend(data: ReportData) -> list[str]:
         spent = TokenUsage(input_tokens=tokens_in, output_tokens=tokens_out)
         if price is None:
             cost = "price unknown"
+        elif price.local:
+            cost = "$0.00 (local)"
         elif price.free_tier:
             free = True
             billed = price.if_billed.cost(spent) if price.if_billed else None
@@ -244,10 +246,21 @@ def _limitations(data: ReportData) -> list[str]:
     used = [*tested, *([judge] if judge else [])]
     free = [spec for spec in used if (price := price_for(spec)) and price.free_tier]
     if free:
+        google = (
+            ", and Google's terms say free-tier content may be used to improve its products"
+            if any(spec.startswith("gemini/") for spec in free)
+            else ""
+        )
         out.append(
             f"- Run on a free tier: {', '.join(free)}. Free-tier requests are rate-limited "
-            "(429s are infra errors, excluded from the metrics), and Google's terms say "
-            "free-tier content may be used to improve its products; ClinicSim data is synthetic."
+            f"(429s are infra errors, excluded from the metrics){google}; ClinicSim data is "
+            "synthetic."
+        )
+    local = [spec for spec in used if (price := price_for(spec)) and price.local]
+    if local:
+        out.append(
+            f"- Run locally: {', '.join(local)}. Local results depend on the model build and "
+            "quantization installed on this machine; the $0 cost leaves out hardware and power."
         )
     out += [
         f"- {len(json.loads(data.experiment.scenario_ids_json))} synthetic scenarios with "
@@ -278,19 +291,21 @@ def _complete_groups(data: ReportData, k: int) -> tuple[list[EvaluationResult], 
     return complete, incomplete
 
 
-def _free_tier_models(data: ReportData) -> set[str]:
-    """Model ids (without provider) of tested models run on a free tier."""
-    out = set()
+def _free_tier_models(data: ReportData) -> dict[str, str]:
+    """Model ids (without provider) of tested models run at $0, with their label ("free tier"
+    or "local")."""
+    out = {}
     for spec in _model_settings(data):
         price = price_for(spec) if spec != "judge" else None
-        if price is not None and price.free_tier:
-            out.add(spec.partition("/")[2])
+        if price is not None and price.label:
+            out[spec.partition("/")[2]] = price.label
     return out
 
 
-def _agent_label(agent_id: str, free: set[str]) -> str:
+def _agent_label(agent_id: str, free: dict[str, str]) -> str:
     """`tool_using:gemini-3.8-flash` -> `tool_using:gemini-3.8-flash (free tier)`."""
-    return f"{agent_id} (free tier)" if agent_id.partition(":")[2] in free else agent_id
+    label = free.get(agent_id.partition(":")[2])
+    return f"{agent_id} ({label})" if label else agent_id
 
 
 def _cell(value: object) -> str:

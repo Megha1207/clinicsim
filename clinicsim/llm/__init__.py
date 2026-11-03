@@ -17,22 +17,26 @@ from clinicsim.llm.errors import describe_error, infra_error_kind
 from clinicsim.llm.pacing import RateLimitedChatModel, RateLimits
 
 # Prefixes of model specs. Every endpoint of the `openai_compat` provider has its own prefix.
-COMPAT_PREFIXES = ("gemini",)
+# Specs split on the first slash only: `groq/openai/gpt-oss-120b` is Groq's `openai/gpt-oss-120b`.
+COMPAT_PREFIXES = ("gemini", "groq", "ollama")
 PROVIDERS = ("anthropic", "openai", *COMPAT_PREFIXES)
-# Providers whose models need an explicit reasoning effort (defaults differ by model).
-EFFORT_PROVIDERS = ("openai", *COMPAT_PREFIXES)
+# Providers whose models need an explicit reasoning effort (defaults differ by model). Ollama's
+# efforts are model-defined, so for it the effort is optional.
+EFFORT_PROVIDERS = ("openai", "gemini", "groq")
 
 
 def make_chat_model(
     spec: str, *, reasoning_effort: str | None = None, limits: RateLimits | None = None
 ) -> ChatModel:
-    """Build a model from `provider/model-id`, e.g. `openai/gpt-5.5` or `gemini/gemini-3.8-flash`.
+    """Build a model from `provider/model-id`, e.g. `openai/gpt-5.5`, `gemini/gemini-3.8-flash`,
+    `groq/openai/gpt-oss-120b` or `ollama/qwen3:8b`.
 
-    There is no default model. SDKs are imported lazily. OpenAI and OpenAI-compatible models
-    need an explicit reasoning effort. With `limits`, every request (and, for the
-    OpenAI-compatible adapter, every retry) waits for that model's requests-per-minute limiter.
+    There is no default model. SDKs are imported lazily. OpenAI, Gemini and Groq models need
+    an explicit reasoning effort; for Ollama it is optional. With `limits`, every request (and,
+    for the OpenAI-compatible adapter, every retry) waits for that model's requests-per-minute
+    limiter.
     """
-    provider, sep, model_id = spec.partition("/")
+    provider, sep, model_id = spec.partition("/")  # first slash only
     if not sep or not model_id:
         raise LLMConfigError(f"model must look like 'provider/model-id', got {spec!r}")
     limiter = limits.for_model(spec) if limits else None
@@ -40,9 +44,7 @@ def make_chat_model(
     if provider in COMPAT_PREFIXES:
         from clinicsim.llm.openai_compat_model import ENDPOINTS, OpenAICompatChatModel
 
-        if not reasoning_effort:
-            raise LLMConfigError(f"{spec} needs an explicit reasoning effort")
-        return OpenAICompatChatModel(
+        return OpenAICompatChatModel(  # checks the reasoning effort
             ENDPOINTS[provider], model_id, reasoning_effort=reasoning_effort, limiter=limiter
         )
     if provider == "anthropic":
@@ -62,14 +64,14 @@ def make_chat_model(
 
 def describe_model(spec: str, reasoning_effort: str | None = None) -> dict[str, str]:
     """Request settings and price for the report header, without building a client."""
-    from clinicsim.llm.catalog import PRICES_CHECKED_ON, model_info
+    from clinicsim.llm.catalog import PRICES_CHECKED_ON, price_for
 
     provider, _, model_id = spec.partition("/")
     if provider in COMPAT_PREFIXES:
         from clinicsim.llm.openai_compat_model import ENDPOINTS
         from clinicsim.llm.openai_compat_model import describe as describe_compat
 
-        settings = describe_compat(ENDPOINTS[provider], model_id, reasoning_effort or "unset")
+        settings = describe_compat(ENDPOINTS[provider], model_id, reasoning_effort)
     elif provider == "openai":
         from clinicsim.llm.openai_model import describe
 
@@ -86,12 +88,13 @@ def describe_model(spec: str, reasoning_effort: str | None = None) -> dict[str, 
         }
     else:
         settings = {}
-    info = model_info(spec)
-    settings["price_per_1m"] = (
-        f"{info.price.describe()} (checked {PRICES_CHECKED_ON[provider]})"
-        if info
-        else "price unknown"
-    )
+    price = price_for(spec)
+    if price is None:
+        settings["price_per_1m"] = "price unknown"
+    elif price.local:
+        settings["price_per_1m"] = price.describe()
+    else:
+        settings["price_per_1m"] = f"{price.describe()} (checked {PRICES_CHECKED_ON[provider]})"
     return settings
 
 

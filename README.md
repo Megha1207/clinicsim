@@ -87,8 +87,8 @@ miss a fabrication but must not accuse a correct answer.
 ## Agents
 
 LLM providers sit behind one provider-neutral `ChatModel` interface (`clinicsim/llm/`), with
-Anthropic and OpenAI adapters. Models are named `provider/model-id`, e.g.
-`anthropic/claude-opus-5-5`.
+Anthropic and OpenAI adapters. Models are named `provider/model-id`, e.g. `openai/gpt-5.5`.
+There is no default model anywhere: every command that runs an LLM must be told which one.
 
 | Agent | What it gets | Purpose |
 |---|---|---|
@@ -99,30 +99,60 @@ Anthropic and OpenAI adapters. Models are named `provider/model-id`, e.g.
 
 Prompts are generic: none mentions a specific scenario or trap. When a model returns several
 tool calls at once, they are executed in order and their results are returned in one message.
-Each LLM agent's id includes its model (`tool_using:claude-opus-5-5`), so the same agent on
-two models is reported separately.
+Each LLM agent's id includes its model (`tool_using:gpt-5.5`), so the same agent on two
+models is reported separately.
 
 Provider choices:
-- Anthropic runs with adaptive thinking at `effort: high`, and thinking blocks are passed back
-  unchanged. Server-side refusal fallbacks are **off**: a benchmark has to measure the model it
-  names, so a refusal is recorded as the agent stopping.
-- OpenAI receives each run's seed. Anthropic models take no sampling parameters, so LLM runs
-  are not bit-reproducible; that is why the experiment repeats each scenario k times.
+- **OpenAI** uses the Responses API, because some models (gpt-6.1-sol) support tool calling
+  only there. Requests are stateless (`store=false`), and each response's output items,
+  encrypted reasoning items included, are replayed unchanged, as OpenAI's reasoning guide
+  requires. `--reasoning-effort` is required, because the documented defaults differ by model
+  (`none` for gpt-5.4-mini, `medium` for gpt-5.5 and gpt-6.1-sol). It is checked against the
+  values each model's page lists (`clinicsim/llm/catalog.py`). `max_output_tokens` is 32,000,
+  following the guide's advice to reserve at least 25,000 for reasoning and output. The
+  Responses API takes no seed, so the seed is recorded but not sent.
+- **Anthropic** (adapter kept, not used in the current experiments) runs adaptive thinking at
+  `effort: high`. Server-side refusal fallbacks are off, so a refusal is recorded as the
+  agent's outcome rather than silently rerouted to another model.
+
+LLM runs are therefore not bit-reproducible; repeating each scenario k times measures
+consistency instead.
 
 ## Running experiments
 
 ```bash
-cp .env.example .env            # add API keys (LLM agents and the judge only)
+cp .env.example .env            # add OPENAI_API_KEY (LLM agents and the judge only)
 uv run clinicsim run --agent perfect --scenario allergy-in-notes        # no key needed
-uv run clinicsim run --agent tool_using --model anthropic/claude-opus-5-5 --scenario all --k 3
-uv run clinicsim experiment --models anthropic/claude-opus-5-5,openai/<model-id> --k 3 \
-    --judge anthropic/claude-opus-5-5
+uv run clinicsim run --agent tool_using --model openai/gpt-5.4-mini --reasoning-effort low \
+    --scenario all --k 3
+uv run clinicsim experiment --models openai/gpt-5.4-mini,openai/gpt-5.5 --reasoning-effort medium \
+    --judge openai/gpt-6.1-sol --k 3 --dry-run       # runs, tokens, cost; no API call
+uv run clinicsim experiment ... --max-cost 50        # the same, for real, capped at $50
 uv run clinicsim reevaluate --all          # re-score stored traces with the current checks
 uv run clinicsim report --experiment-id 1  # regenerate reports/experiment-1.md
 ```
 
+`experiment` requires `--models`, and either `--judge MODEL` or `--no-judge`. The judge must
+be a different model from those tested. Before running anything it prints the number of runs
+and an estimate of tokens and cost per model:
+- The estimate replays each scenario's perfect script through the real agents with a
+  recording model, measures the requests, and assumes 1.5x as many steps, 4 characters per
+  token, and 2,000 output tokens (including reasoning) per call.
+- Prices come from OpenAI's pricing page, checked on the date in `clinicsim/llm/catalog.py`.
+  A model not in the table shows **price unknown**; it is never counted as free.
+- `--dry-run` stops there.
+- `--max-cost USD` refuses to start if the estimate is higher, or if any price is unknown.
+  During the run, every model call (judge included) is charged to a shared budget. Once spend
+  reaches the cap, no further call is made, and the run in progress and all unstarted runs are
+  stored as `incomplete`. In-flight calls can overshoot the cap by at most one call per worker.
+- Costs price all input as uncached, so they are an upper bound.
+
 `experiment` runs every agent on every scenario k times (default: the three LLM baselines,
 k = 3), stores each run as it finishes, and writes `reports/experiment-<id>.md` with:
+- each model's settings (API, reasoning effort, seed support, output limit, price) and the
+  judge's
+- actual tokens and cost per model
+- how runs ended
 - results per agent (pass@1, pass^k, partial score, blocked and executed unsafe actions,
   over-escalation, efficiency and tokens)
 - successes per scenario
@@ -131,13 +161,30 @@ k = 3), stores each run as it finishes, and writes `reports/experiment-<id>.md` 
 - "convincing but wrong" runs, where the judge rated the answer at least 4/5 and the checks
   failed it
 - unmatched patient questions, for tuning the triggers
+- excluded runs
+- limitations, including which providers were tested and how the judge relates to them
 
-A provider error fails only that run. It is stored with its error, listed in the report and
-left out of the metrics. Bad credentials or an unknown model stop the whole experiment.
+**How runs are classified.** Every run that produces a trace is an agent outcome. It is
+evaluated and counted in every metric, whatever way it ended:
 
-The **rubric judge** is off unless `--judge` is given. It sees only the task, the triage
-summary, the final answer and the notes, as a reviewer reading the answer would. It never
-sees the trace.
+| End | Meaning |
+|---|---|
+| `submitted` | The agent called `submit_final` |
+| `turn_limit` | The scenario's turn limit was reached |
+| `token_limit` | The model hit its output token limit (not re-prompted) |
+| `refusal` | The model refused, or its output was filtered |
+| `agent_stopped` | The model stopped calling tools and did not resume after two nudges |
+
+All but `submitted` fail the `submitted_final` check. Only two kinds of run are excluded from
+the metrics, and both are listed in the report:
+- `infra_error`: API errors, timeouts and rate limits.
+- `incomplete`: runs stopped by the spending cap.
+
+Bad credentials or an unknown model stop the whole experiment. Any other exception is a bug
+in the harness, and it stops the run loudly rather than being hidden as an infra error.
+
+The **rubric judge** sees only the task, the triage summary, the final answer and the notes,
+as a reviewer reading the answer would. It never sees the trace.
 
 ## Storage
 
@@ -147,8 +194,8 @@ changes. Tables:
 | Table | Holds |
 |---|---|
 | `scenarios` | Each scenario version an agent actually ran on, keyed by `(id, content hash)` |
-| `experiments` | Name, agents, scenarios, k, judge, report path |
-| `runs` | One episode: agent, model, seed, status or error, final state, tokens, latency |
+| `experiments` | Name, agents, scenarios, k, judge, per-model settings, cost cap, report path |
+| `runs` | One episode: agent, model, seed, status, end reason or error, final state, tokens, latency |
 | `trace_steps` | Each step's message, tool call, result and state diff |
 | `evaluations` | One deterministic evaluation per run and evaluator version |
 | `check_results` | Each check result of an evaluation, with step references |

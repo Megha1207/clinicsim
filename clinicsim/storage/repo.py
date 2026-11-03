@@ -82,6 +82,8 @@ def create_experiment(
     agents: Sequence[str],
     scenario_ids: Sequence[str],
     judge_id: str | None = None,
+    settings: dict[str, dict[str, str]] | None = None,
+    max_cost_usd: float | None = None,
 ) -> int:
     row = ExperimentRow(
         name=name,
@@ -89,6 +91,8 @@ def create_experiment(
         agents_json=_dumps(list(agents)),
         scenario_ids_json=_dumps(list(scenario_ids)),
         judge_id=judge_id,
+        settings_json=_dumps(settings or {}),
+        max_cost_usd=max_cost_usd,
     )
     session.add(row)
     session.commit()
@@ -96,10 +100,12 @@ def create_experiment(
     return row.id
 
 
-def finish_experiment(session: Session, experiment_id: int, report_path: str) -> None:
+def finish_experiment(
+    session: Session, experiment_id: int, report_path: str, status: str = "completed"
+) -> None:
     row = session.get(ExperimentRow, experiment_id)
     assert row is not None
-    row.status = "completed"
+    row.status = status
     row.report_path = report_path
     session.add(row)
     session.commit()
@@ -117,11 +123,15 @@ def save_run(
     trace: Trace | None,
     seed: int = 0,
     repeat: int = 0,
+    status: str | None = None,
+    error_kind: str | None = None,
     error: str | None = None,
     experiment_id: int | None = None,
     reference_steps: int | None = None,
 ) -> int:
-    """Store one run. `trace` is None when the run crashed before finishing."""
+    """Store one run. `trace` is None for infra errors and for runs cut off by the budget."""
+    if trace is None and status not in ("infra_error", "incomplete"):
+        raise ValueError("a run without a trace must be 'infra_error' or 'incomplete'")
     run = RunRow(
         experiment_id=experiment_id,
         scenario_id=scenario.id,
@@ -130,11 +140,13 @@ def save_run(
         model_id=model_id,
         seed=seed,
         repeat=repeat,
-        status="completed" if trace is not None else "error",
+        status="completed" if trace is not None else str(status),
+        error_kind=error_kind,
         error=error,
         reference_steps=reference_steps,
     )
     if trace is not None:
+        run.end_reason = trace.end_reason
         run.final_answer = trace.final_answer
         run.final_state_json = trace.final_state.model_dump_json()
         run.unmatched_questions_json = _dumps(
@@ -205,6 +217,7 @@ def load_trace(session: Session, run_id: int) -> Trace:
         ),
         token_usage=TokenUsage(input_tokens=run.input_tokens, output_tokens=run.output_tokens),
         latency_s=run.latency_s,
+        end_reason=run.end_reason,
     )
 
 
@@ -313,6 +326,8 @@ def save_judge_result(session: Session, run_id: int, result: JudgeResult) -> int
         scores_json=_dumps(result.scores),
         mean_score=result.mean_score,
         rationale=result.rationale,
+        input_tokens=result.usage.input_tokens,
+        output_tokens=result.usage.output_tokens,
     )
     session.add(row)
     session.commit()
@@ -334,6 +349,7 @@ def judge_results(session: Session, run_id: int) -> list[JudgeResult]:
             agent_id=run.agent_id,
             scores=json.loads(r.scores_json),
             rationale=r.rationale,
+            usage=TokenUsage(input_tokens=r.input_tokens, output_tokens=r.output_tokens),
         )
         for r in rows
     ]

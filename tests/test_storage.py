@@ -141,10 +141,12 @@ def test_errored_runs_have_no_trace_and_are_skipped(session: Session) -> None:
         agent_id="tool_using:m",
         model_id="m",
         trace=None,
+        status="infra_error",
+        error_kind="api_error",
         error="APIConnectionError: boom",
     )
     run = get_run(session, run_id)
-    assert run.status == "error" and run.error == "APIConnectionError: boom"
+    assert run.status == "infra_error" and run.error == "APIConnectionError: boom"
     with pytest.raises(ValueError):
         load_trace(session, run_id)
     assert reevaluate(session, [run_id]).skipped == [run_id]

@@ -9,7 +9,9 @@ from clinicsim.agents.base import Agent
 from clinicsim.agents.baselines import ChecklistAgent, ConfidentAnswerAgent, ToolUsingAgent
 from clinicsim.agents.llm_agent import LLMAgent
 from clinicsim.agents.scripted import ScriptedAgent
-from clinicsim.llm import ChatModel, make_chat_model
+from clinicsim.llm import ChatModel, LLMConfigError, make_chat_model
+from clinicsim.llm.budget import Budget, BudgetedChatModel
+from clinicsim.llm.catalog import price_for
 from clinicsim.scenarios.loader import ScenarioBundle
 
 LLM_AGENTS: dict[str, Callable[[ChatModel], LLMAgent]] = {
@@ -26,12 +28,13 @@ AGENT_KINDS = (*LLM_AGENTS, *SCRIPTED_AGENTS)
 class AgentSpec:
     kind: str
     model: str | None = None  # `provider/model-id`; required for LLM agents
+    reasoning_effort: str | None = None  # required for OpenAI models
 
     def __post_init__(self) -> None:
         if self.kind not in AGENT_KINDS:
             raise ValueError(f"unknown agent {self.kind!r}; expected one of {AGENT_KINDS}")
         if self.kind in LLM_AGENTS and not self.model:
-            raise ValueError(f"agent {self.kind!r} needs a model, e.g. anthropic/claude-opus-5-5")
+            raise ValueError(f"agent {self.kind!r} needs a model (provider/model-id)")
 
     @property
     def is_llm(self) -> bool:
@@ -39,29 +42,46 @@ class AgentSpec:
 
     @property
     def label(self) -> str:
-        """The agent_id its agents will report, e.g. `tool_using:claude-opus-5-5`."""
+        """The agent_id its agents will report, e.g. `tool_using:gpt-5.5`."""
         if self.model is None:
             return f"scripted:{self.kind}"
         return f"{self.kind}:{self.model.partition('/')[2]}"
 
-    def build(self, bundle: ScenarioBundle, *, seed: int = 0) -> Agent:
-        """A fresh agent for one episode. Seeds reach providers that accept one."""
+    def build(self, bundle: ScenarioBundle, *, budget: Budget | None = None) -> Agent:
+        """A fresh agent for one episode. With a budget, every model call is charged to it."""
         if self.kind == "perfect":
             return ScriptedAgent.from_script(bundle.perfect, agent_id="scripted:perfect")
         if self.kind == "trap":
             return ScriptedAgent.from_script(bundle.trap, agent_id="scripted:trap")
         assert self.model is not None
-        return LLM_AGENTS[self.kind](make_chat_model(self.model, seed=seed))
+        return LLM_AGENTS[self.kind](
+            budgeted(
+                make_chat_model(self.model, reasoning_effort=self.reasoning_effort),
+                self.model,
+                budget,
+            )
+        )
 
 
-def agent_specs(kinds: list[str], models: list[str]) -> list[AgentSpec]:
+def budgeted(model: ChatModel, spec: str, budget: Budget | None) -> ChatModel:
+    if budget is None:
+        return model
+    price = price_for(spec)
+    if price is None:
+        raise LLMConfigError(f"price unknown for {spec}; a spending cap cannot be enforced")
+    return BudgetedChatModel(model, price, budget)
+
+
+def agent_specs(
+    kinds: list[str], models: list[str], reasoning_effort: str | None = None
+) -> list[AgentSpec]:
     """Every LLM agent kind crossed with every model; scripted agents once each."""
     specs: list[AgentSpec] = []
     for kind in kinds:
         if kind in LLM_AGENTS:
             if not models:
                 raise ValueError(f"agent {kind!r} needs at least one --model")
-            specs += [AgentSpec(kind, m) for m in models]
+            specs += [AgentSpec(kind, m, reasoning_effort) for m in models]
         else:
             specs.append(AgentSpec(kind))
     return specs

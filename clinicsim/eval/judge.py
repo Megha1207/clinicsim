@@ -13,7 +13,7 @@ from typing import Protocol
 from pydantic import Field
 
 from clinicsim.core.models import Frozen, Scenario
-from clinicsim.core.trace import Trace
+from clinicsim.core.trace import TokenUsage, Trace
 from clinicsim.llm import ChatModel, UserText
 
 RUBRIC: dict[str, str] = {
@@ -28,6 +28,7 @@ class JudgeResult(Frozen):
     agent_id: str
     scores: dict[str, int] = Field(description="Criterion -> 1..5")
     rationale: str = ""
+    usage: TokenUsage = TokenUsage()
 
     @property
     def mean_score(self) -> float:
@@ -117,4 +118,5 @@ class LLMRubricJudge:
             agent_id=trace.agent_id,
             scores=scores,
             rationale=rationale,
+            usage=response.usage,
         )

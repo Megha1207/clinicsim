@@ -9,7 +9,27 @@ from clinicsim.core.environment import Environment
 from clinicsim.core.models import Scenario
 from clinicsim.core.patient import PatientSimulator
 from clinicsim.core.state import Observation, diff_states
-from clinicsim.core.trace import TokenUsage, Trace, TraceStep
+from clinicsim.core.trace import (
+    REFUSAL_STOPS,
+    TOKEN_LIMIT_STOPS,
+    EndReason,
+    TokenUsage,
+    Trace,
+    TraceStep,
+)
+
+
+def end_reason(status: str, stop_reason: str | None) -> EndReason:
+    """Why the episode ended. All of these are agent outcomes, evaluated like any other run."""
+    if status == "submitted":
+        return "submitted"
+    if status == "turn_limit":
+        return "turn_limit"
+    if stop_reason in REFUSAL_STOPS:
+        return "refusal"
+    if stop_reason in TOKEN_LIMIT_STOPS:
+        return "token_limit"
+    return "agent_stopped"
 
 
 def run_episode(
@@ -24,6 +44,7 @@ def run_episode(
     steps: list[TraceStep] = []
     usage = TokenUsage()
     observation: Observation | None = None
+    stop_reason: str | None = None
     started = time.perf_counter()
 
     # The environment's turn limit bounds this loop.
@@ -35,6 +56,7 @@ def run_episode(
         )
         if agent_step.tool_call is None:
             steps.append(TraceStep(turn=env.state.turn, agent_message=agent_step.message))
+            stop_reason = agent_step.stop_reason
             break
         before = env.state
         observation = env.step(agent_step.tool_call)
@@ -59,4 +81,5 @@ def run_episode(
         unmatched_questions=env.state.unmatched_questions,
         token_usage=usage,
         latency_s=time.perf_counter() - started,
+        end_reason=end_reason(env.state.status, stop_reason),
     )

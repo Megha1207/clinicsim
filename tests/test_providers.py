@@ -20,9 +20,12 @@ from clinicsim.llm import (
     ToolResult,
     ToolResults,
     UserText,
+    describe_model,
+    infra_error_kind,
     make_chat_model,
 )
 from clinicsim.llm.anthropic_model import AnthropicChatModel
+from clinicsim.llm.catalog import Price, price_for
 from clinicsim.llm.openai_model import OpenAIChatModel, parse_arguments
 
 TOOLS = tool_schemas()
@@ -143,51 +146,124 @@ def test_anthropic_other_errors_propagate_as_is() -> None:
         model.complete("s", [UserText("hi")], [])
 
 
-# --- OpenAI ----------------------------------------------------------------------------------
+# --- OpenAI (Responses API) ------------------------------------------------------------------
+
+
+class Item(SimpleNamespace):
+    """A fake SDK output item: attribute access plus model_dump, like the real objects."""
+
+    def model_dump(self, **_: Any) -> dict[str, Any]:
+        return dict(vars(self))
 
 
 def openai_client(recorder: Recorder) -> Any:
-    return SimpleNamespace(chat=SimpleNamespace(completions=recorder))
+    return SimpleNamespace(responses=recorder)
 
 
-def openai_response(arguments: str = '{"record_id": "R1"}') -> Any:
-    call = SimpleNamespace(
-        id="call_1",
-        type="function",
-        function=SimpleNamespace(name="get_record", arguments=arguments),
-    )
+def openai_response(
+    *items: Any, status: str = "completed", reason: str | None = None, tokens: int = 8
+) -> Any:
     return SimpleNamespace(
-        choices=[
-            SimpleNamespace(
-                message=SimpleNamespace(content="Opening it.", tool_calls=[call]),
-                finish_reason="tool_calls",
-            )
-        ],
-        usage=SimpleNamespace(prompt_tokens=40, completion_tokens=8),
+        output=list(items),
+        status=status,
+        incomplete_details=SimpleNamespace(reason=reason) if reason else None,
+        usage=SimpleNamespace(input_tokens=40, output_tokens=tokens),
     )
 
 
-def test_openai_request_and_response() -> None:
-    rec = Recorder(openai_response())
-    model = OpenAIChatModel("m1", seed=7, client=openai_client(rec))
+REASONING = Item(type="reasoning", id="rs_1", summary=[], encrypted_content="enc")
+CALL = Item(
+    type="function_call",
+    id="fc_1",
+    call_id="call_1",
+    name="get_record",
+    arguments='{"record_id": "R1"}',
+)
+
+
+def text_message(text: str) -> Item:
+    return Item(
+        type="message", role="assistant", content=[SimpleNamespace(type="output_text", text=text)]
+    )
+
+
+def openai_model(
+    rec: Recorder, effort: str = "medium", model_id: str = "gpt-5.5"
+) -> OpenAIChatModel:
+    return OpenAIChatModel(model_id, reasoning_effort=effort, client=openai_client(rec))
+
+
+def test_openai_request_shape() -> None:
+    rec = Recorder(openai_response(REASONING, text_message("Opening it."), CALL, tokens=1200))
+    out = openai_model(rec).complete("sys", [UserText("hi")], TOOLS)
+
+    sent = rec.calls[0]
+    assert sent["model"] == "gpt-5.5"
+    assert sent["instructions"] == "sys"
+    assert sent["input"] == [{"role": "user", "content": "hi"}]
+    assert sent["reasoning"] == {"effort": "medium"}
+    assert sent["store"] is False
+    assert sent["max_output_tokens"] >= 25000  # OpenAI's recommended reasoning headroom
+    assert "seed" not in sent and "temperature" not in sent and "messages" not in sent
+    tool = sent["tools"][0]
+    assert tool["type"] == "function"
+    assert tool["name"] == TOOLS[0]["name"]
+    assert tool["parameters"] == TOOLS[0]["input_schema"]
+
+    assert out.text == "Opening it."
+    assert out.tool_calls == (LLMToolCall("call_1", "get_record", {"record_id": "R1"}),)
+    assert out.stop_reason == "tool_use"
+    assert (out.usage.input_tokens, out.usage.output_tokens) == (40, 1200)
+
+
+def test_openai_replays_output_items_and_returns_call_outputs() -> None:
+    rec = Recorder(openai_response(REASONING, CALL))
+    model = openai_model(rec)
     first = model.complete("sys", [UserText("hi")], TOOLS)
     history = [UserText("hi"), AssistantTurn(first), ToolResults((ToolResult("call_1", "{}"),))]
     model.complete("sys", history, TOOLS)
 
-    sent = rec.calls[1]
-    assert sent["seed"] == 7
-    assert sent["tools"][0]["type"] == "function"
-    assert sent["tools"][0]["function"]["parameters"] == TOOLS[0]["input_schema"]
-    wire = sent["messages"]
-    assert wire[0] == {"role": "system", "content": "sys"}
-    assert wire[2]["tool_calls"][0]["function"] == {
-        "name": "get_record",
-        "arguments": json.dumps({"record_id": "R1"}),
-    }
-    assert wire[3] == {"role": "tool", "tool_call_id": "call_1", "content": "{}"}
+    sent = rec.calls[1]["input"]
+    assert sent[1]["type"] == "reasoning" and sent[1]["encrypted_content"] == "enc"
+    assert sent[2]["type"] == "function_call" and sent[2]["call_id"] == "call_1"
+    assert sent[3] == {"type": "function_call_output", "call_id": "call_1", "output": "{}"}
 
-    assert first.tool_calls == (LLMToolCall("call_1", "get_record", {"record_id": "R1"}),)
-    assert first.usage.input_tokens == 40 and first.usage.output_tokens == 8
+
+def test_openai_rebuilds_turns_from_other_providers() -> None:
+    rec = Recorder(openai_response(text_message("ok")))
+    foreign = LLMResponse(
+        text="t", tool_calls=(LLMToolCall("c1", "get_record", {"record_id": "R"}),)
+    )
+    openai_model(rec).complete("s", [UserText("hi"), AssistantTurn(foreign)], [])
+    assert rec.calls[0]["input"][1:] == [
+        {"role": "assistant", "content": "t"},
+        {
+            "type": "function_call",
+            "call_id": "c1",
+            "name": "get_record",
+            "arguments": json.dumps({"record_id": "R"}),
+        },
+    ]
+    assert "tools" not in rec.calls[0]
+
+
+def test_openai_stop_reasons() -> None:
+    refusal = Item(
+        type="message",
+        role="assistant",
+        content=[SimpleNamespace(type="refusal", refusal="I can't help with that.")],
+    )
+    cases = [
+        (openai_response(refusal), "refusal"),
+        (openai_response(status="incomplete", reason="max_output_tokens"), "max_output_tokens"),
+        (openai_response(status="incomplete", reason="content_filter"), "content_filter"),
+        (openai_response(text_message("done")), "end_turn"),
+    ]
+    for response, expected in cases:
+        assert (
+            openai_model(Recorder(response)).complete("s", [UserText("x")], []).stop_reason
+            == expected
+        )
 
 
 def test_openai_malformed_arguments_become_an_invalid_call() -> None:
@@ -197,26 +273,99 @@ def test_openai_malformed_arguments_become_an_invalid_call() -> None:
     assert parse_arguments("[1]") == {"_unparsed_arguments": "[1]"}
 
 
+@pytest.mark.parametrize(
+    ("model_id", "effort", "ok"),
+    [
+        ("gpt-5.4-mini", "none", True),
+        ("gpt-5.5", "xhigh", True),
+        ("gpt-5.5", "max", False),  # not listed on gpt-5.5's page
+        ("gpt-6.1-sol", "max", True),
+        ("gpt-6.1-sol", "none", False),  # gpt-6.1-sol does not support none or minimal
+        ("gpt-6.1-sol", "minimal", False),
+        ("some-future-model", "medium", True),  # not in the catalog: passed through, unverified
+    ],
+)
+def test_openai_reasoning_effort_is_checked_against_the_docs(
+    model_id: str, effort: str, ok: bool
+) -> None:
+    if ok:
+        model = openai_model(Recorder(), effort, model_id)
+        assert model.settings()["reasoning_effort"].startswith(effort)
+    else:
+        with pytest.raises(LLMConfigError):
+            openai_model(Recorder(), effort, model_id)
+
+
+def test_openai_settings_for_the_report() -> None:
+    settings = openai_model(Recorder(), "high", "gpt-6.1-sol").settings()
+    assert settings["reasoning_effort"] == "high"
+    assert "not supported" in settings["seed"]
+    assert settings["api"].startswith("Responses")
+    unknown = openai_model(Recorder(), "high", "some-future-model").settings()
+    assert "unverified" in unknown["reasoning_effort"]
+
+
 def test_openai_auth_error_is_fatal() -> None:
     error = status_error(openai.AuthenticationError, 401)
-    model = OpenAIChatModel("m", client=openai_client(Recorder(error=error)))
     with pytest.raises(LLMConfigError):
-        model.complete("s", [UserText("hi")], [])
+        openai_model(Recorder(error=error)).complete("s", [UserText("hi")], [])
 
 
 def test_openai_without_key_is_a_config_error(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     with pytest.raises(LLMConfigError):
-        OpenAIChatModel("m")
+        OpenAIChatModel("gpt-5.5", reasoning_effort="medium")
 
 
-# --- Model specs -----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("error", "kind"),
+    [
+        (
+            openai.APITimeoutError(request=httpx2.Request("POST", "https://example.invalid")),
+            "timeout",
+        ),
+        (status_error(openai.RateLimitError, 429), "rate_limit"),
+        (status_error(openai.InternalServerError, 500), "api_error"),
+        (
+            openai.APIConnectionError(request=httpx2.Request("POST", "https://example.invalid")),
+            "api_error",
+        ),
+        (status_error(anthropic.RateLimitError, 429), "rate_limit"),
+        (RuntimeError("a bug in the harness"), None),
+        (KeyError("missing"), None),
+    ],
+)
+def test_infra_error_classification(error: Exception, kind: str | None) -> None:
+    assert infra_error_kind(error) == kind
+
+
+# --- Catalog and model specs -----------------------------------------------------------------
+
+
+def test_price_table_has_the_requested_models() -> None:
+    assert price_for("openai/gpt-5.4-mini") == Price(0.75, 0.075, 4.50)
+    assert price_for("openai/gpt-6.1-sol") == Price(2.00, 0.10, 10.00)
+    gpt55 = price_for("openai/gpt-5.5")
+    assert gpt55 is not None and (gpt55.input, gpt55.output) == (5.00, 30.00)
+    assert price_for("openai/gpt-unknown") is None
+    assert price_for("anthropic/claude-opus-5-5") is None  # not priced: never treated as free
+
+
+def test_describe_model() -> None:
+    known = describe_model("openai/gpt-5.4-mini", "low")
+    assert known["reasoning_effort"] == "low" and "$0.75" in known["price_per_1m"]
+    assert describe_model("openai/gpt-unknown", "low")["price_per_1m"] == "price unknown"
 
 
 def test_make_chat_model_parses_specs(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-not-real")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key-not-real")
     model = make_chat_model("anthropic/claude-opus-5-5")
     assert (model.provider, model.model_id) == ("anthropic", "claude-opus-5-5")
-    for bad in ("claude-opus-5-5", "anthropic/", "mystery/model"):
+    model = make_chat_model("openai/gpt-5.5", reasoning_effort="low")
+    assert (model.provider, model.model_id) == ("openai", "gpt-5.5")
+    with pytest.raises(LLMConfigError):
+        make_chat_model("openai/gpt-5.5")  # no implicit reasoning effort
+    for bad in ("gpt-5.5", "openai/", "mystery/model"):
         with pytest.raises(LLMConfigError):
             make_chat_model(bad)

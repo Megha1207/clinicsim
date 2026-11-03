@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+import httpx2
+import openai
 import pytest
 from sqlmodel import Session
 from typer.testing import CliRunner
@@ -77,7 +79,7 @@ def test_scripted_experiment_end_to_end(session: Session) -> None:
     # The stub judge rates every answer 5/5, so every trap run with an answer is listed.
     assert "judged failing runs looked convincing" in report
     assert "synthetic and fictional" in report
-    assert "## Errors and incomplete groups" not in report
+    assert "## Excluded runs and incomplete groups" not in report
 
 
 def test_parallel_and_serial_runs_store_the_same_traces(session: Session) -> None:
@@ -93,6 +95,13 @@ def test_parallel_and_serial_runs_store_the_same_traces(session: Session) -> Non
     assert serial_traces == parallel_traces
 
 
+def rate_limited() -> Exception:
+    request = httpx2.Request("POST", "https://example.invalid")
+    return openai.RateLimitError(
+        "slow down", response=httpx2.Response(429, request=request), body=None
+    )
+
+
 class Boom(FakeChatModel):
     def __init__(self, error: Exception) -> None:
         super().__init__([])
@@ -102,24 +111,23 @@ class Boom(FakeChatModel):
         raise self.error
 
 
-def test_provider_errors_become_errored_runs(
+def test_provider_errors_become_infra_error_runs(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(
-        registry, "make_chat_model", lambda spec, seed=None: Boom(RuntimeError("overloaded"))
-    )
+    monkeypatch.setattr(registry, "make_chat_model", lambda spec, **_: Boom(rate_limited()))
     specs = [AgentSpec("tool_using", "fake/m"), AgentSpec("perfect")]
     exp = new_experiment(session, specs, k=1, n=2)
     stored = run_jobs(session, plan_jobs(specs, BUNDLES[:2], k=1), experiment_id=exp)
 
     errored = [s for s in stored if s.evaluation is None]
     assert len(errored) == 2
-    assert all(s.outcome.error == "RuntimeError: overloaded" for s in errored)
-    assert len(list_runs(session, experiment_id=exp, status="error")) == 2
+    assert all(s.outcome.status == "infra_error" for s in errored)
+    assert all(s.outcome.error_kind == "rate_limit" for s in errored)
+    assert len(list_runs(session, experiment_id=exp, status="infra_error")) == 2
 
     report = render_report(load_report_data(session, exp))
-    assert "## Errors and incomplete groups" in report
-    assert "RuntimeError: overloaded" in report
+    assert "## Excluded runs and incomplete groups" in report
+    assert "rate_limit" in report
     assert "| scripted:perfect | 2 |" in report  # the healthy agent is still summarised
 
 
@@ -127,7 +135,7 @@ def test_config_errors_stop_the_experiment(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        registry, "make_chat_model", lambda spec, seed=None: Boom(LLMConfigError("bad key"))
+        registry, "make_chat_model", lambda spec, **_: Boom(LLMConfigError("bad key"))
     )
     jobs = plan_jobs([AgentSpec("checklist", "fake/m")], BUNDLES[:3], k=1)
     with pytest.raises(LLMConfigError):
@@ -154,7 +162,7 @@ def test_llm_agent_through_the_runner(session: Session, monkeypatch: pytest.Monk
     monkeypatch.setattr(
         registry,
         "make_chat_model",
-        lambda spec, seed=None: FakeChatModel(one_call_per_reply(bundle.perfect.calls()), "m"),
+        lambda spec, **_: FakeChatModel(one_call_per_reply(bundle.perfect.calls()), "m"),
     )
     [stored] = run_jobs(session, plan_jobs([AgentSpec("tool_using", "fake/m")], [bundle], k=1))
     assert stored.outcome.agent_id == "tool_using:m"
@@ -227,7 +235,7 @@ def test_cli_rejects_bad_arguments(tmp_path: Path) -> None:
 
 def test_cli_stops_on_bad_credentials(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        registry, "make_chat_model", lambda spec, seed=None: Boom(LLMConfigError("bad key"))
+        registry, "make_chat_model", lambda spec, **_: Boom(LLMConfigError("bad key"))
     )
     db = f"sqlite:///{tmp_path / 'cli.db'}"
     result = CliRunner().invoke(
@@ -242,6 +250,7 @@ def test_cli_stops_on_bad_credentials(tmp_path: Path, monkeypatch: pytest.Monkey
             "easy-control",
             "--k",
             "1",
+            "--no-judge",
             "--db",
             db,
             "--reports",

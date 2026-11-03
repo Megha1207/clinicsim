@@ -38,6 +38,7 @@ class AgentStep(Frozen):
     message: str | None = None
     tool_call: ToolCall | None = None
     usage: TokenUsage = TokenUsage()
+    stop_reason: str | None = None  # why the model stopped, when tool_call is None
 
 
 class Agent(Protocol):

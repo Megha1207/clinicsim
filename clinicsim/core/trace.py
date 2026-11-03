@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field
 
 from clinicsim.core.models import Frozen
 from clinicsim.core.state import EnvironmentState, Observation, ToolCall, UnmatchedQuestion
+
+# How an episode ended. Every one of these is an agent outcome and is evaluated; only
+# infrastructure failures (API errors, timeouts, rate limits) produce no trace at all.
+EndReason = Literal["submitted", "turn_limit", "token_limit", "refusal", "agent_stopped"]
+
+# Model stop reasons (across providers) that end an episode.
+REFUSAL_STOPS = frozenset({"refusal", "content_filter"})
+TOKEN_LIMIT_STOPS = frozenset({"max_tokens", "max_output_tokens"})
 
 
 class TokenUsage(Frozen):
@@ -36,6 +44,7 @@ class Trace(Frozen):
     )
     token_usage: TokenUsage = TokenUsage()
     latency_s: float = 0.0
+    end_reason: EndReason | None = None
 
     def tool_calls(self) -> list[ToolCall]:
         return [s.tool_call for s in self.steps if s.tool_call is not None]

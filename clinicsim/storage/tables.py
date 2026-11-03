@@ -40,7 +40,10 @@ class ExperimentRow(SQLModel, table=True):
     agents_json: str  # agent labels
     scenario_ids_json: str
     judge_id: str | None = None
-    status: str = "running"  # running | completed
+    # Per model spec (and "judge"): the request settings shown in the report header.
+    settings_json: str = "{}"
+    max_cost_usd: float | None = None
+    status: str = "running"  # running | completed | budget_exceeded
     report_path: str | None = None
     created_at: dt.datetime = Field(default_factory=_now)
 
@@ -56,7 +59,12 @@ class RunRow(SQLModel, table=True):
     model_id: str | None = None
     seed: int = 0
     repeat: int = 0
-    status: str = "completed"  # completed | error
+    # completed: an agent outcome, evaluated (end_reason says how it ended).
+    # infra_error: API error, timeout or rate limit; excluded from metrics.
+    # incomplete: not finished because the spending cap was reached; excluded from metrics.
+    status: str = "completed"
+    end_reason: str | None = None  # submitted | turn_limit | token_limit | refusal | agent_stopped
+    error_kind: str | None = None  # timeout | rate_limit | api_error | budget
     error: str | None = None
     final_answer: str | None = None
     final_state_json: str = "{}"
@@ -122,4 +130,6 @@ class JudgeResultRow(SQLModel, table=True):
     scores_json: str
     mean_score: float
     rationale: str = ""
+    input_tokens: int = 0
+    output_tokens: int = 0
     created_at: dt.datetime = Field(default_factory=_now)

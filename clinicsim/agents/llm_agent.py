@@ -12,7 +12,7 @@ from typing import Any
 
 from clinicsim.agents.base import AgentStep, TaskBrief
 from clinicsim.core.state import Observation, ToolCall
-from clinicsim.core.trace import TokenUsage
+from clinicsim.core.trace import REFUSAL_STOPS, TOKEN_LIMIT_STOPS, TokenUsage
 from clinicsim.llm import (
     AssistantTurn,
     ChatModel,
@@ -28,8 +28,8 @@ NUDGE = (
     "with your summary when you are done."
 )
 
-# Stop reasons after which re-prompting would not help.
-TERMINAL_STOPS = {"refusal", "content_filter"}
+# Stop reasons that end the episode as an agent outcome; re-prompting would change it.
+TERMINAL_STOPS = REFUSAL_STOPS | TOKEN_LIMIT_STOPS
 
 
 def render_brief(brief: TaskBrief, *, include_summary: bool = True) -> str:
@@ -119,7 +119,7 @@ class LLMAgent:
                     self._queue.extend(response.tool_calls)
                     break
                 if response.stop_reason in TERMINAL_STOPS or self._nudges >= self.max_nudges:
-                    return AgentStep(message=message, usage=usage)
+                    return AgentStep(message=message, usage=usage, stop_reason=response.stop_reason)
                 self._nudges += 1
                 self._messages.append(UserText(NUDGE))
 

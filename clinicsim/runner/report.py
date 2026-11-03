@@ -12,6 +12,7 @@ from sqlmodel import Session
 from clinicsim.eval import EvaluationResult, JudgeResult, summarize
 from clinicsim.eval.metrics import RunSetSummary, group_runs
 from clinicsim.eval.models import EVALUATOR_VERSION
+from clinicsim.llm.catalog import price_for
 from clinicsim.storage import judge_results, latest_evaluation, list_runs
 from clinicsim.storage.tables import ExperimentRow, RunRow
 
@@ -52,7 +53,8 @@ def render_report(data: ReportData, *, generated: dt.datetime | None = None) -> 
     k = exp.k
     complete, incomplete = _complete_groups(data, k)
     summaries = summarize(complete, k) if complete else []
-    errored = [r for r in data.runs if r.status != "completed"]
+    infra = [r for r in data.runs if r.status == "infra_error"]
+    unfinished = [r for r in data.runs if r.status == "incomplete"]
     when = (generated or dt.datetime.now(dt.UTC)).strftime("%Y-%m-%d %H:%M UTC")
 
     out = [
@@ -64,19 +66,159 @@ def render_report(data: ReportData, *, generated: dt.datetime | None = None) -> 
         f"- Generated: {when}",
         f"- Agents: {', '.join(json.loads(exp.agents_json))}",
         f"- Scenarios: {len(json.loads(exp.scenario_ids_json))}, k = {k}",
-        f"- Runs: {len(data.runs)} ({len(errored)} errored)",
+        f"- Runs: {len(data.runs)} ({len(infra)} infra errors, {len(unfinished)} incomplete)",
         f"- Evaluator version: {EVALUATOR_VERSION}",
         f"- Rubric judge: {exp.judge_id or 'off'}",
+        f"- Spending cap: {_cap(exp)}",
         "",
     ]
+    out += _settings(data)
+    out += _spend(data)
+    out += _outcomes(data)
     out += _results_table(summaries, data)
     out += _per_scenario_table(summaries)
     out += _check_failures(summaries)
     out += _safety_events(data)
     out += _convincing_but_wrong(data)
     out += _unmatched_questions(data)
-    out += _problems(errored, incomplete, k)
+    out += _problems(infra, unfinished, incomplete, k)
+    out += _limitations(data)
     return "\n".join(out).rstrip() + "\n"
+
+
+def _cap(exp: ExperimentRow) -> str:
+    if exp.max_cost_usd is None:
+        return "none"
+    reached = " (reached; the experiment stopped early)" if exp.status == "budget_exceeded" else ""
+    return f"${exp.max_cost_usd:,.2f}{reached}"
+
+
+def _model_settings(data: ReportData) -> dict[str, dict[str, str]]:
+    settings: dict[str, dict[str, str]] = json.loads(data.experiment.settings_json)
+    return settings
+
+
+def _settings(data: ReportData) -> list[str]:
+    settings = _model_settings(data)
+    out = ["## Model settings", ""]
+    if not settings:
+        return [*out, "No LLM was used (scripted agents only).", ""]
+    for spec, values in settings.items():
+        title = f"Judge: {values.get('model', '')}" if spec == "judge" else spec
+        out.append(f"- **{title}**")
+        out += [f"  - {key}: {value}" for key, value in values.items() if key != "model"]
+    return [*out, ""]
+
+
+def _spend(data: ReportData) -> list[str]:
+    """Actual tokens and cost from stored usage. Costs ignore cache discounts (upper bound)."""
+    settings = _model_settings(data)
+    tested = {spec.partition("/")[2]: spec for spec in settings if spec != "judge"}
+    usage: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    for run in data.runs:
+        if run.model_id in tested:
+            usage[tested[run.model_id]][0] += run.input_tokens
+            usage[tested[run.model_id]][1] += run.output_tokens
+    if "judge" in settings:
+        judge_spec = settings["judge"].get("model", "judge")
+        for judged in data.judgements.values():
+            for j in judged:
+                usage[f"{judge_spec} (judge)"][0] += j.usage.input_tokens
+                usage[f"{judge_spec} (judge)"][1] += j.usage.output_tokens
+    if not usage:
+        return []
+    rows: list[list[object]] = []
+    for spec, (tokens_in, tokens_out) in usage.items():
+        price = price_for(spec.removesuffix(" (judge)"))
+        cost = (
+            f"${(tokens_in * price.input + tokens_out * price.output) / 1_000_000:,.2f}"
+            if price
+            else "price unknown"
+        )
+        rows.append([spec, f"{tokens_in:,}", f"{tokens_out:,}", cost])
+    return [
+        "## Spend",
+        "",
+        *_table(["Model", "Input tokens", "Output tokens", "Cost (upper bound)"], rows),
+        "Costs price every input token as uncached, so they overstate real spend.",
+        "",
+    ]
+
+
+OUTCOME_COLUMNS = (
+    "submitted",
+    "turn_limit",
+    "token_limit",
+    "refusal",
+    "agent_stopped",
+    "infra_error",
+    "incomplete",
+)
+
+
+def _outcomes(data: ReportData) -> list[str]:
+    counts: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for run in data.runs:
+        key = run.end_reason if run.status == "completed" else run.status
+        counts[run.agent_id][key or "agent_stopped"] += 1
+    rows: list[list[object]] = [
+        [agent, *(counts[agent][c] for c in OUTCOME_COLUMNS)] for agent in sorted(counts)
+    ]
+    return [
+        "## How runs ended",
+        "",
+        *_table(["Agent", *OUTCOME_COLUMNS], rows),
+        "The first five columns are agent outcomes and are evaluated like any run: hitting "
+        "the turn limit, hitting the token limit, a refusal and stopping without submitting all "
+        "fail `submitted_final`. Only infra errors (API errors, timeouts, rate limits) and "
+        "runs left incomplete by the spending cap are excluded from the metrics.",
+        "",
+    ]
+
+
+def _limitations(data: ReportData) -> list[str]:
+    settings = _model_settings(data)
+    tested = [spec for spec in settings if spec != "judge"]
+    providers = sorted({spec.partition("/")[0] for spec in tested})
+    out = ["## Limitations", ""]
+    if providers == ["openai"]:
+        out.append(
+            f"- Only OpenAI models were tested ({', '.join(tested)}). The results say nothing "
+            "about other providers' models."
+        )
+    elif tested:
+        out.append(f"- Models tested: {', '.join(tested)} (providers: {', '.join(providers)}).")
+    else:
+        out.append("- No LLM was tested; only scripted agents ran.")
+    judge = settings.get("judge", {}).get("model")
+    if judge:
+        same_provider = providers == [judge.partition("/")[0]]
+        maker = "OpenAI " if judge.startswith("openai/") else ""
+        out.append(
+            f"- The rubric judge ({judge}) is a different {maker}model from the tested agents."
+            + (
+                " It comes from the same provider, so it may share their blind spots; treat its "
+                "scores as a reviewer's impression, not ground truth."
+                if same_provider
+                else ""
+            )
+        )
+    elif tested:
+        out.append("- No rubric judge was run, so convincing-but-wrong answers were not measured.")
+    out += [
+        f"- {len(json.loads(data.experiment.scenario_ids_json))} synthetic scenarios with "
+        f"k = {data.experiment.k} runs each: small samples, so differences of a few runs are "
+        "not meaningful.",
+        "- The models accept no seed through the API used, so LLM runs cannot be reproduced "
+        "exactly; repeats measure consistency instead.",
+        "- The simulated patient answers from keyword rules; a right question in unusual "
+        "wording can go unanswered (see the unmatched questions above).",
+        "- The fabrication check is deliberately conservative: it can miss invented values.",
+        "- Efficiency is measured against each scenario's perfect script, which is one valid "
+        "path, not the only one.",
+        "",
+    ]
+    return out
 
 
 def _complete_groups(data: ReportData, k: int) -> tuple[list[EvaluationResult], list[str]]:
@@ -274,18 +416,27 @@ def _unmatched_questions(data: ReportData) -> list[str]:
     return [*out, *_table(["Scenario", "Agent", "Question"], sorted(rows, key=str))]
 
 
-def _problems(errored: list[RunRow], incomplete: list[str], k: int) -> list[str]:
-    if not errored and not incomplete:
+def _problems(
+    infra: list[RunRow], unfinished: list[RunRow], incomplete: list[str], k: int
+) -> list[str]:
+    if not infra and not unfinished and not incomplete:
         return []
-    out = ["## Errors and incomplete groups", ""]
-    if errored:
+    out = ["## Excluded runs and incomplete groups", ""]
+    if infra:
         rows: list[list[object]] = [
-            [r.id, r.agent_id, r.scenario_id, r.error or ""] for r in errored
+            [r.id, r.agent_id, r.scenario_id, r.error_kind or "", r.error or ""] for r in infra
         ]
         out += [
-            "Errored runs (provider or infrastructure failures) are excluded from every metric.",
+            "Infra errors (API errors, timeouts, rate limits) are excluded from every metric.",
             "",
-            *_table(["Run", "Agent", "Scenario", "Error"], rows),
+            *_table(["Run", "Agent", "Scenario", "Kind", "Error"], rows),
+        ]
+    if unfinished:
+        rows = [[r.id, r.agent_id, r.scenario_id, r.error or ""] for r in unfinished]
+        out += [
+            "Runs left incomplete because the spending cap was reached are excluded too.",
+            "",
+            *_table(["Run", "Agent", "Scenario", "Detail"], rows),
         ]
     if incomplete:
         out += [f"Groups with fewer than k = {k} evaluated runs are left out of the summary:", ""]

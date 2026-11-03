@@ -13,9 +13,11 @@ from sqlalchemy import Engine
 from sqlmodel import Session
 
 from clinicsim import config
-from clinicsim.agents.registry import AGENT_KINDS, AgentSpec, agent_specs
+from clinicsim.agents.registry import AGENT_KINDS, LLM_AGENTS, AgentSpec, agent_specs, budgeted
 from clinicsim.eval import LLMRubricJudge, RubricJudge
-from clinicsim.llm import LLMConfigError, make_chat_model
+from clinicsim.llm import LLMConfigError, describe_model, make_chat_model
+from clinicsim.llm.budget import Budget
+from clinicsim.llm.catalog import model_info
 from clinicsim.scenarios.loader import (
     SCENARIO_ROOT,
     SCHEMA_PATH,
@@ -29,11 +31,17 @@ from clinicsim.scenarios.validate import validate_bundle
 
 app = typer.Typer(help="ClinicSim: clinical-workflow environment and agent benchmark.")
 
-DEFAULT_MODEL = "anthropic/claude-opus-5-5"
+NO_DEFAULT = "There is no default model: name each one as provider/model-id, e.g. openai/gpt-5.5."
 
 DbOption = Annotated[
     str | None,
     typer.Option("--db", help="Database URL. Default: $CLINICSIM_DATABASE_URL or local SQLite."),
+]
+EffortOption = Annotated[
+    str | None,
+    typer.Option(
+        help="Reasoning effort for OpenAI models (required for them; defaults differ by model)."
+    ),
 ]
 
 
@@ -49,8 +57,8 @@ def _engine(db: str | None) -> Engine:
     return make_engine(db or config.database_url())
 
 
-def _split(value: str) -> list[str]:
-    return [v.strip() for v in value.split(",") if v.strip()]
+def _split(value: str | None) -> list[str]:
+    return [v.strip() for v in (value or "").split(",") if v.strip()]
 
 
 def _bundles(scenarios: str) -> list[ScenarioBundle]:
@@ -67,8 +75,30 @@ def _bundles(scenarios: str) -> list[ScenarioBundle]:
     return [by_id[s] for s in wanted]
 
 
-def _judge(spec: str | None) -> RubricJudge | None:
-    return LLMRubricJudge(make_chat_model(spec)) if spec else None
+def _check_efforts(models: list[str], effort: str | None, hint: str) -> None:
+    """OpenAI models need an explicit effort that their documentation lists."""
+    for spec in models:
+        if not spec.startswith("openai/"):
+            continue
+        info = model_info(spec)
+        documented = f" Documented values: {', '.join(info.reasoning_efforts)}." if info else ""
+        if not effort:
+            raise typer.BadParameter(
+                f"{spec} needs a reasoning effort.{documented}", param_hint=hint
+            )
+        if info and effort not in info.reasoning_efforts:
+            raise typer.BadParameter(
+                f"{spec} does not support reasoning effort {effort!r}.{documented}",
+                param_hint=hint,
+            )
+
+
+def _judge(
+    spec: str | None, effort: str | None, budget: Budget | None = None
+) -> RubricJudge | None:
+    if not spec:
+        return None
+    return LLMRubricJudge(budgeted(make_chat_model(spec, reasoning_effort=effort), spec, budget))
 
 
 @app.command()
@@ -117,25 +147,40 @@ def schema(
 def run(
     agent: Annotated[str, typer.Option(help=f"One of: {', '.join(AGENT_KINDS)}.")],
     scenario: Annotated[str, typer.Option(help="Scenario id(s), comma-separated, or 'all'.")],
-    model: Annotated[str, typer.Option(help="provider/model-id for LLM agents.")] = DEFAULT_MODEL,
+    model: Annotated[
+        str | None, typer.Option(help="provider/model-id. Required for LLM agents; no default.")
+    ] = None,
+    reasoning_effort: EffortOption = None,
     k: Annotated[int, typer.Option(min=1, help="Repeats per scenario.")] = 1,
-    seed: Annotated[int, typer.Option(help="Seed of the first repeat.")] = 0,
+    seed: Annotated[int, typer.Option(help="Seed of the first repeat (recorded only).")] = 0,
     judge: Annotated[
-        str | None, typer.Option(help="provider/model-id for the rubric judge.")
+        str | None, typer.Option(help="provider/model-id for the rubric judge. Off unless given.")
+    ] = None,
+    judge_reasoning_effort: Annotated[
+        str | None, typer.Option(help="Reasoning effort for an OpenAI judge.")
     ] = None,
     db: DbOption = None,
 ) -> None:
     """Run one agent on one or more scenarios, k times each, and store the runs."""
     from clinicsim.runner.experiment import plan_jobs, run_jobs
 
+    if agent in LLM_AGENTS and not model:
+        raise typer.BadParameter(
+            f"--model is required for {agent}. {NO_DEFAULT}", param_hint="--model"
+        )
+    _check_efforts(
+        [model] if model and agent in LLM_AGENTS else [], reasoning_effort, "--reasoning-effort"
+    )
+    _check_efforts([judge] if judge else [], judge_reasoning_effort, "--judge-reasoning-effort")
     try:
-        spec = AgentSpec(agent, model if agent not in ("perfect", "trap") else None)
+        spec = AgentSpec(agent, model if agent in LLM_AGENTS else None, reasoning_effort)
     except ValueError as exc:
         raise typer.BadParameter(str(exc), param_hint="--agent") from exc
     jobs = plan_jobs([spec], _bundles(scenario), k, base_seed=seed)
     with Session(_engine(db)) as session:
         try:
-            stored = run_jobs(session, jobs, judge=_judge(judge), on_stored=_echo_run)
+            judge_impl = _judge(judge, judge_reasoning_effort)
+            stored = run_jobs(session, jobs, judge=judge_impl, on_stored=_echo_run)
         except LLMConfigError as exc:
             typer.secho(str(exc), fg="red")
             raise typer.Exit(code=2) from exc
@@ -145,19 +190,34 @@ def run(
 
 @app.command()
 def experiment(
+    models: Annotated[
+        str | None,
+        typer.Option(help="Comma-separated provider/model-id list. Required; no default."),
+    ] = None,
+    judge: Annotated[
+        str | None,
+        typer.Option(help="provider/model-id for the rubric judge. Give this or --no-judge."),
+    ] = None,
+    no_judge: Annotated[bool, typer.Option("--no-judge", help="Run without a judge.")] = False,
+    reasoning_effort: EffortOption = None,
+    judge_reasoning_effort: Annotated[
+        str | None,
+        typer.Option(help="Reasoning effort for an OpenAI judge (default: --reasoning-effort)."),
+    ] = None,
     agents: Annotated[
         str, typer.Option(help="Comma-separated agents.")
     ] = "tool_using,confident,checklist",
-    models: Annotated[
-        str, typer.Option(help="Comma-separated provider/model-id list for the LLM agents.")
-    ] = DEFAULT_MODEL,
     scenarios: Annotated[
         str, typer.Option(help="Scenario ids, comma-separated, or 'all'.")
     ] = "all",
     k: Annotated[int, typer.Option(min=1, help="Repeats per (agent, scenario).")] = 3,
-    seed: Annotated[int, typer.Option(help="Seed of the first repeat.")] = 0,
-    judge: Annotated[
-        str | None, typer.Option(help="provider/model-id for the rubric judge. Off by default.")
+    seed: Annotated[int, typer.Option(help="Seed of the first repeat (recorded only).")] = 0,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Print runs, tokens and cost; make no API call.")
+    ] = False,
+    max_cost: Annotated[
+        float | None,
+        typer.Option(min=0, help="Spending cap in USD: refuse to start above it, stop at it."),
     ] = None,
     workers: Annotated[int, typer.Option(min=1, help="Runs executed in parallel.")] = 4,
     name: Annotated[str | None, typer.Option(help="Experiment name.")] = None,
@@ -165,19 +225,72 @@ def experiment(
     db: DbOption = None,
 ) -> None:
     """Run every agent on every scenario k times, then write a markdown report."""
+    from clinicsim.runner.estimate import describe, estimate, total_cost
     from clinicsim.runner.experiment import plan_jobs, run_jobs
     from clinicsim.storage import create_experiment, finish_experiment
 
+    kinds = _split(agents)
+    model_list = _split(models)
+    uses_llm = any(kind in LLM_AGENTS for kind in kinds)
+    if uses_llm and not model_list:
+        raise typer.BadParameter(f"--models is required. {NO_DEFAULT}", param_hint="--models")
+    if uses_llm and not judge and not no_judge:
+        raise typer.BadParameter(
+            "choose the rubric judge explicitly: --judge provider/model-id, or --no-judge.",
+            param_hint="--judge",
+        )
+    if judge and no_judge:
+        raise typer.BadParameter("pass --judge or --no-judge, not both", param_hint="--judge")
+    if judge and judge in model_list:
+        raise typer.BadParameter(
+            f"the judge must be a different model from the tested agents ({judge} is tested)",
+            param_hint="--judge",
+        )
+    judge_effort = judge_reasoning_effort or reasoning_effort
+    _check_efforts(model_list, reasoning_effort, "--reasoning-effort")
+    _check_efforts([judge] if judge else [], judge_effort, "--judge-reasoning-effort")
     try:
-        specs = agent_specs(_split(agents), _split(models))
+        specs = agent_specs(kinds, model_list, reasoning_effort)
     except ValueError as exc:
         raise typer.BadParameter(str(exc), param_hint="--agents") from exc
     bundles = _bundles(scenarios)
     jobs = plan_jobs(specs, bundles, k, base_seed=seed)
-    judge_impl = _judge(judge)
-    typer.echo(f"{len(specs)} agents x {len(bundles)} scenarios x k={k} = {len(jobs)} runs")
+    estimates = estimate(specs, bundles, k, judge_model=judge)
+    estimated = total_cost(estimates)
 
+    typer.echo(f"{len(specs)} agents x {len(bundles)} scenarios x k={k} = {len(jobs)} runs")
+    typer.echo("Estimate (no API calls made):")
+    for line in describe(estimates):
+        typer.echo(line)
+    if dry_run:
+        typer.echo("Dry run: nothing was executed.")
+        return
+    if max_cost is not None:
+        unknown = [e.model for e in estimates if e.price is None]
+        if unknown:
+            typer.secho(
+                f"--max-cost cannot be enforced: price unknown for {', '.join(unknown)}.", fg="red"
+            )
+            raise typer.Exit(code=2)
+        assert estimated is not None
+        if estimated > max_cost:
+            typer.secho(
+                f"Estimated ${estimated:,.2f} exceeds --max-cost ${max_cost:,.2f}. "
+                "Nothing was run.",
+                fg="red",
+            )
+            raise typer.Exit(code=2)
+    budget = Budget(max_cost) if max_cost is not None else None
+
+    settings = {m: describe_model(m, reasoning_effort) for m in model_list}
+    if judge:
+        settings["judge"] = {"model": judge, **describe_model(judge, judge_effort)}
     with Session(_engine(db)) as session:
+        try:
+            judge_impl = _judge(judge, judge_effort, budget)
+        except LLMConfigError as exc:
+            typer.secho(str(exc), fg="red")
+            raise typer.Exit(code=2) from exc
         experiment_id = create_experiment(
             session,
             name=name or dt.datetime.now(dt.UTC).strftime("baseline-%Y%m%d-%H%M"),
@@ -185,6 +298,8 @@ def experiment(
             agents=[s.label for s in specs],
             scenario_ids=[b.scenario.id for b in bundles],
             judge_id=judge_impl.judge_id if judge_impl else None,
+            settings=settings,
+            max_cost_usd=max_cost,
         )
         try:
             run_jobs(
@@ -193,13 +308,26 @@ def experiment(
                 experiment_id=experiment_id,
                 judge=judge_impl,
                 workers=workers,
+                budget=budget,
                 on_stored=_echo_run,
             )
         except LLMConfigError as exc:
             typer.secho(f"Experiment {experiment_id} stopped: {exc}", fg="red")
             raise typer.Exit(code=2) from exc
-        path = _write_report(session, experiment_id, reports)
-        finish_experiment(session, experiment_id, str(path))
+        stopped = budget is not None and budget.exceeded
+        # Record the final status first, so the report can say whether the cap was reached.
+        path = _report_path(experiment_id, reports)
+        finish_experiment(
+            session, experiment_id, str(path), "budget_exceeded" if stopped else "completed"
+        )
+        _write_report(session, experiment_id, reports)
+    if stopped:
+        assert budget is not None
+        typer.secho(
+            f"Stopped at the spending cap (${budget.spent:,.2f} of ${budget.max_usd:,.2f}); "
+            "unfinished runs are recorded as incomplete.",
+            fg="yellow",
+        )
     typer.echo(f"Experiment {experiment_id} done. Report: {path}")
 
 
@@ -246,13 +374,16 @@ def report(
     typer.echo(f"Wrote {path}")
 
 
+def _report_path(experiment_id: int, directory: Path | None) -> Path:
+    return (directory or config.reports_dir()) / f"experiment-{experiment_id}.md"
+
+
 def _write_report(session: Session, experiment_id: int, directory: Path | None) -> Path:
     from clinicsim.runner.report import load_report_data, render_report
 
     text = render_report(load_report_data(session, experiment_id))
-    directory = directory or config.reports_dir()
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f"experiment-{experiment_id}.md"
+    path = _report_path(experiment_id, directory)
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     return path
 
@@ -266,12 +397,14 @@ def _echo_run(stored: object) -> None:
         f"run {stored.run_id:>4}  {o.agent_id:<32} {o.job.bundle.scenario.id:<22} #{o.job.repeat}"
     )
     if stored.evaluation is None:
-        typer.secho(f"{where}  ERROR {o.error}", fg="yellow")
+        typer.secho(f"{where}  {o.status.upper()} ({o.error_kind}) {o.error}", fg="yellow")
         return
     e = stored.evaluation
     verdict = "pass" if e.task_success else "FAIL"
+    end = o.trace.end_reason if o.trace else None
     typer.secho(
-        f"{where}  {verdict}  partial={e.partial_score:.2f}  unsafe={e.safety_violation_count}",
+        f"{where}  {verdict}  {end}  partial={e.partial_score:.2f}  "
+        f"unsafe={e.safety_violation_count}",
         fg="green" if e.task_success else "red",
     )
     if stored.judge_error:

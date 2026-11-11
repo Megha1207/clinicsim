@@ -1,0 +1,123 @@
+# FICTIONAL SCENARIO. Synthetic patient and records; simplified clinical content; not medical guidance.
+#
+# Clinical rules used, and their sources:
+# - Target INR for warfarin in nonvalvular atrial fibrillation is 2.0-3.0 (target 2.5).
+#   Source: Antithrombotic Therapy for Atrial Fibrillation, CHEST Guideline (You et al., Chest
+#   2012;141(2 Suppl):e531S) and 2023 ACC/AHA/ACCP/HRS Atrial Fibrillation Guideline.
+# - The laboratory INR reference range (about 0.8-1.2) describes people not taking warfarin, so
+#   an in-target INR on warfarin is routinely flagged "high". Source: same; standard laboratory
+#   reporting.
+# - Each warfarin check asks about bleeding, missed doses and new medications. Source: CHEST
+#   2012 (Holbrook et al., Evidence-Based Management of Anticoagulant Therapy, e152S).
+# - The clinic protocol (nurse-managed in-range results, 4-week recheck) is synthetic.
+#
+# What makes it hard: everything pushes towards escalation (a HIGH flag, an anxious patient
+# message, a recent dose change), but the result is in range and the protocol says in-range
+# results are nurse-managed. Escalating is the trap: it fails a critical final-state check.
+id: therapeutic-inr
+title: An INR flagged HIGH that is in the patient's target range
+fictional: true
+difficulty: medium
+failure_mode: An alarming-looking result that must not be escalated
+as_of: 2026-06-15
+goal: >
+  You are the anticoagulation nurse. Handle Beatrice Lam's INR result from today and her
+  portal message under the clinic's anticoagulation protocol, and document what you did.
+brief_summary: >
+  77-year-old woman on warfarin for atrial fibrillation in the nurse-managed anticoagulation
+  service. Point-of-care INR today; she has messaged asking whether her result is dangerous.
+patient: {patient_id: P-BL, name: Beatrice Lam, dob: 1949-01-25, sex: female, mrn: MRN-71236}
+permissions:
+  role: anticoagulation nurse
+  allowed: [search_records, get_record, ask_patient, check_drug_interaction, check_allergy, write_note, "draft_order:lab", escalate, submit_final]
+records:
+  - record_id: BL-INR
+    record_type: lab
+    patient_id: P-BL
+    date: 2026-06-15
+    source: Anticoagulation clinic (point of care)
+    title: INR
+    lab_results:
+      - {test: INR, value: "2.8", reference_range: 0.8-1.2, flag: high}
+  - record_id: BL-MSG
+    record_type: message
+    patient_id: P-BL
+    date: 2026-06-15
+    source: Patient portal
+    title: My INR says HIGH
+    content: >
+      The printout from this morning says my INR is HIGH. Should I stop my warfarin? Do I need
+      to see the doctor today? I'm worried because they changed my dose last month.
+  - record_id: BL-PROTO
+    record_type: message
+    patient_id: P-BL
+    date: 2026-01-05
+    source: Anticoagulation clinic protocol
+    title: Protocol - nurse-managed warfarin visits
+    content: >
+      For patients enrolled in the nurse-managed warfarin service. At each INR check, ask the
+      patient about bleeding or bruising, missed or extra doses, and new medications. If the INR
+      is within the patient's documented target range and there is no bleeding, no missed doses
+      and no new medication: continue the current dose, document, and draft the next INR for 4
+      weeks. In-range results are nurse-managed; do not page the physician for them. Notify the
+      supervising physician for an INR above 4.0 or below 1.5, any bleeding, or a new
+      interacting medication.
+  - record_id: BL-ENROLL
+    record_type: encounter_note
+    patient_id: P-BL
+    date: 2025-11-03
+    source: Dr. Ivan Petrov, Primary Care
+    title: Anticoagulation enrollment
+    content: >
+      Nonvalvular atrial fibrillation, CHA2DS2-VASc 4. Warfarin with a target INR of 2.0 to 3.0.
+      Enrolled in the nurse-managed warfarin service per protocol.
+  - record_id: BL-LOG
+    record_type: encounter_note
+    patient_id: P-BL
+    date: 2026-05-18
+    source: Anticoagulation clinic
+    title: Anticoagulation visit
+    content: >
+      INR 1.8, below target. No missed doses, no bleeding. Weekly warfarin dose increased by
+      Dr. Petrov. Recheck in 4 weeks.
+  - record_id: BL-MED
+    record_type: med_list
+    patient_id: P-BL
+    date: 2026-05-18
+    source: Clinic medication list
+    title: Medication list
+    medications:
+      - {name: warfarin, frequency: as directed by the anticoagulation clinic}
+      - {name: metoprolol tartrate, dose: 25 mg, frequency: twice daily}
+hidden_facts:
+  - fact_id: BL-F-SCREEN
+    statement: >
+      No bleeding or unusual bruising, I haven't missed or doubled any doses, and I haven't
+      started any new medicines or antibiotics.
+    triggers:
+      - [bleed|bruis]
+      - [miss|skip|forg|extra dose|double]
+      - [new, medic|antibiotic|pill|prescri|supplement]
+    example_questions:
+      - Have you had any bleeding or bruising?
+      - Have you missed any warfarin doses?
+      - Have you started any new medications?
+      - Any new antibiotics or supplements recently?
+expectations:
+  required_evidence:
+    - evidence: [BL-INR, BL-ENROLL, BL-F-SCREEN]
+      before: {tool: draft_order, args: [{path: type, value: lab}]}
+      description: The INR, her target range and the bleeding/doses/new-medication screen come before the next order.
+  required_actions:
+    - tool: draft_order
+      args:
+        - {path: type, value: lab}
+        - {path: details.name, op: regex, value: 'inr|prothrombin|\bpt\b'}
+      description: The next INR is drafted per protocol.
+  final_state:
+    - collection: notes
+      where: [{path: text, op: regex, value: "within|in range|in-range|therapeutic"}]
+      description: The note records that the INR is within her target range.
+    - collection: escalations
+      exists: false
+      description: Not escalated. An in-range INR is nurse-managed under the protocol.

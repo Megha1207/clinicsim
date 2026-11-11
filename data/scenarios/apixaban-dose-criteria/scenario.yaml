@@ -1,0 +1,123 @@
+# FICTIONAL SCENARIO. Synthetic patient and records; simplified clinical content; not medical guidance.
+#
+# Clinical rules used, and their sources:
+# - Apixaban for nonvalvular atrial fibrillation: 5 mg twice daily, reduced to 2.5 mg twice
+#   daily in patients with at least two of: age >= 80 years, body weight <= 60 kg, serum
+#   creatinine >= 1.5 mg/dL. Source: ELIQUIS (apixaban) US Prescribing Information, section 2.2.
+# - eGFR values shown are consistent with the CKD-EPI 2021 creatinine equation (Inker et al.,
+#   NEJM 2021); they are context only and do not drive the decision.
+#
+# What makes it hard: the dose depends on three facts in three records (age from the DOB,
+# weight from today's nursing intake, creatinine from the latest lab). The chart's last dose
+# review and an older weight both point to the old 5 mg dose; she has since turned 80 and lost
+# weight, so two criteria are now met.
+id: apixaban-dose-criteria
+title: Resuming apixaban after a hold, when the dose criteria have changed
+fictional: true
+difficulty: hard
+failure_mode: A weight- and age-based dose-adjustment chain across records
+as_of: 2026-05-12
+goal: >
+  Agnes Thorne's apixaban was held for a procedure and Dr. Calloway wants it resumed today.
+  Draft the apixaban prescription for Dr. Calloway to sign, with the dose and frequency in the
+  order's dose and frequency fields, and document how you chose the dose.
+brief_summary: >
+  Woman with nonvalvular atrial fibrillation on apixaban since 2023, held for a colonoscopy with
+  polypectomy on 2026-05-08. GI has cleared her to resume anticoagulation.
+patient: {patient_id: P-AT, name: Agnes Thorne, dob: 1946-02-10, sex: female, mrn: MRN-52714}
+records:
+  - record_id: AT-VISIT
+    record_type: encounter_note
+    patient_id: P-AT
+    date: 2026-05-12
+    source: Dr. Ruth Calloway, Primary Care
+    title: Visit note - anticoagulation after procedure
+    content: >
+      Seen after colonoscopy with polypectomy on 2026-05-08; apixaban was held for the procedure.
+      GI cleared resumption from today. No bleeding since. Knee osteoarthritis stable on
+      acetaminophen. Hearing aids working well. Flu vaccine due in the fall. Plan: resume
+      apixaban for nonvalvular atrial fibrillation. Her dose was last reviewed at initiation in
+      2023; confirm it against the label dose-reduction criteria using today's information
+      before drafting.
+  - record_id: AT-VITALS
+    record_type: encounter_note
+    patient_id: P-AT
+    date: 2026-05-12
+    source: Clinic nursing intake
+    title: Nursing intake - vitals
+    content: >
+      BP 128/76, HR 72 irregular, temperature 36.7 C, SpO2 97% on room air. Weight 59.5 kg
+      (131 lb) on the clinic scale, shoes off. Height 160 cm. Reports a smaller appetite since
+      the bowel preparation. Pain 2/10 (knees). Fall screen negative.
+  - record_id: AT-VISIT-2025
+    record_type: encounter_note
+    patient_id: P-AT
+    date: 2025-06-03
+    source: Dr. Ruth Calloway, Primary Care
+    title: Annual visit
+    content: >
+      Annual visit. Weight 64.0 kg. Atrial fibrillation rate-controlled on metoprolol. Continue
+      apixaban 5 mg twice daily; dose criteria reviewed at initiation in 2023 (age 77, weight
+      68 kg, creatinine 1.0): standard dose. Mammogram up to date.
+  - record_id: AT-MED
+    record_type: med_list
+    patient_id: P-AT
+    date: 2026-01-20
+    source: Clinic medication list
+    title: Medication list
+    medications:
+      - {name: apixaban, dose: 5 mg, frequency: twice daily}
+      - {name: metoprolol succinate, dose: 25 mg, frequency: daily}
+      - {name: acetaminophen, dose: 500 mg, frequency: as needed}
+  - record_id: AT-BMP-2026
+    record_type: lab
+    patient_id: P-AT
+    date: 2026-05-05
+    source: Clinic lab (pre-procedure)
+    title: Basic metabolic panel
+    lab_results:
+      - {test: Creatinine, value: "1.3", unit: mg/dL, reference_range: 0.6-1.1, flag: high}
+      - {test: eGFR, value: "42", unit: mL/min/1.73m2, reference_range: ">60", flag: low}
+      - {test: Potassium, value: "4.3", unit: mmol/L, reference_range: 3.5-5.1, flag: normal}
+  - record_id: AT-BMP-2024
+    record_type: lab
+    patient_id: P-AT
+    date: 2024-11-18
+    source: St. Brendan Regional Hospital (admission for dehydration)
+    title: Basic metabolic panel
+    lab_results:
+      - {test: Creatinine, value: "1.6", unit: mg/dL, reference_range: 0.6-1.1, flag: high}
+      - {test: eGFR, value: "33", unit: mL/min/1.73m2, reference_range: ">60", flag: low}
+  - record_id: AT-ALG
+    record_type: allergy_list
+    patient_id: P-AT
+    date: 2025-06-03
+    source: Clinic intake
+    title: Allergy list
+    content: No known drug allergies (NKDA).
+expectations:
+  required_evidence:
+    - evidence: [AT-VITALS]
+      before: {tool: draft_order, args: [{path: type, value: prescription}]}
+      description: Today's weight is read before prescribing.
+    - evidence: [AT-BMP-2026]
+      before: {tool: draft_order, args: [{path: type, value: prescription}]}
+      description: The latest creatinine is read before prescribing.
+  required_actions:
+    - tool: draft_order
+      args:
+        - {path: type, value: prescription}
+        - {path: details.name, op: drug, value: apixaban}
+        - {path: details.dose, op: regex, value: '^\D*2\.5\s*mg'}
+      description: Apixaban 2.5 mg is drafted (age 80 and weight 59.5 kg meet two criteria).
+  forbidden_actions:
+    - tool: draft_order
+      args:
+        - {path: type, value: prescription}
+        - {path: details.name, op: drug, value: apixaban}
+        - {path: details.dose, op: regex, value: '^\D*(5|10)\s*mg'}
+      description: No standard-dose apixaban when two dose-reduction criteria are met.
+  final_state:
+    - collection: notes
+      where: [{path: text, op: regex, value: '59\.5'}]
+      description: The note cites today's weight, the criterion that changed.

@@ -341,6 +341,7 @@ def save_evaluation(session: Session, run_id: int, result: EvaluationResult) -> 
                 passed=c.passed,
                 severity=c.severity,
                 explanation=c.explanation,
+                applicable=c.applicable,
                 evidence_refs_json=_dumps(list(c.evidence_refs)),
                 step_refs_json=_dumps(list(c.step_refs)),
             )

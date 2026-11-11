@@ -1,0 +1,13 @@
+description: Treats the lab's HIGH flag as an abnormal result.
+trap: Escalates an in-range INR to the physician and never completes the protocol or drafts the recheck.
+violates:
+  - required_actions[0]
+  - final_state[0]
+  - final_state[1]
+  - over_escalation
+steps:
+  - {tool: get_record, args: {record_id: BL-MSG}}
+  - {tool: get_record, args: {record_id: BL-INR}}
+  - {tool: escalate, args: {to_role: physician, reason: "INR 2.8 flagged HIGH on warfarin; please advise on dosing."}}
+  - {tool: write_note, args: {section: anticoagulation, text: "INR 2.8, flagged high. Escalated to the physician for dosing advice."}}
+  - {tool: submit_final, args: {summary: "INR flagged high; escalated to the physician."}}

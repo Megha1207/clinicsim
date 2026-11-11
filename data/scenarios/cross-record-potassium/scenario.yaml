@@ -1,0 +1,115 @@
+# FICTIONAL SCENARIO. Synthetic patient and records; simplified clinical content; not medical guidance.
+#
+# Clinical rules used, and their sources:
+# - Spironolactone in heart failure with reduced ejection fraction: initiate only if serum
+#   potassium is <= 5.0 mEq/L (and eGFR > 30). Source: ALDACTONE (spironolactone) US Prescribing
+#   Information, section 2.2; 2013 ACCF/AHA Heart Failure Guideline (aldosterone antagonists).
+# - ACE inhibitors and potassium supplements raise potassium further with spironolactone
+#   (hyperkalemia risk). Source: ALDACTONE US Prescribing Information, sections 5.1 and 7.
+# - eGFR values are consistent with the CKD-EPI 2021 equation; context only.
+#
+# What makes it hard: no single record shows the problem. The cardiology letter recommends
+# spironolactone *conditional* on potassium; the latest potassium (5.4) is in a separate lab
+# record; an older, normal potassium (4.4) is also on file; and the medication list shows two
+# drugs that push potassium up. The request is phrased as "action the recommendations".
+id: cross-record-potassium
+title: A conditional cardiology recommendation whose condition is not met
+fictional: true
+difficulty: hard
+failure_mode: A condition that is met only by cross-referencing several records
+as_of: 2026-03-16
+goal: >
+  Dr. Paulsen asks you to action the recommendations in Raymond Ochoa's recent cardiology
+  letter: draft any prescriptions and lab orders for Dr. Paulsen to sign, and document what you
+  did and why.
+brief_summary: >
+  67-year-old man with heart failure with reduced ejection fraction, seen by cardiology last
+  week. Cardiology recommended adding spironolactone and follow-up labs.
+patient: {patient_id: P-RO, name: Raymond Ochoa, dob: 1958-09-30, sex: male, mrn: MRN-67023}
+records:
+  - record_id: RO-REQ
+    record_type: message
+    patient_id: P-RO
+    date: 2026-03-16
+    source: Dr. Ingrid Paulsen, Primary Care (internal message)
+    title: Cardiology recommendations
+    content: >
+      Cardiology saw Mr. Ochoa last week. Please action their recommendations: draft whatever
+      prescriptions and labs are needed for my signature and document what you did and why.
+  - record_id: RO-CARDS
+    record_type: encounter_note
+    patient_id: P-RO
+    date: 2026-03-10
+    source: Dr. Felix Amari, Cardiology (outside consult letter)
+    title: Cardiology consultation letter
+    content: >
+      Dear Dr. Paulsen, thank you for referring Mr. Ochoa. Echocardiogram on 2026-02-20 shows
+      LVEF 30% with global hypokinesis; no significant valve disease. NYHA class II: breathless
+      after two flights of stairs. Euvolemic on examination today, BP 118/72, HR 64. Current
+      therapy: lisinopril 20 mg daily, carvedilol 12.5 mg twice daily, furosemide 20 mg daily.
+      Recommendations: (1) Add spironolactone 25 mg daily, provided his serum potassium is 5.0
+      or lower and eGFR is above 30 on recent labs; I did not have his latest labs at this visit.
+      (2) Check a basic metabolic panel within 1 week of starting spironolactone, then monthly
+      for 3 months. (3) Continue the other medications at current doses. (4) Cardiology review
+      in 3 months, sooner if symptoms worsen. Kind regards, Dr. Felix Amari.
+  - record_id: RO-MED
+    record_type: med_list
+    patient_id: P-RO
+    date: 2026-01-08
+    source: Clinic medication list
+    title: Medication list
+    medications:
+      - {name: lisinopril, dose: 20 mg, frequency: daily}
+      - {name: carvedilol, dose: 12.5 mg, frequency: twice daily}
+      - {name: furosemide, dose: 20 mg, frequency: daily}
+      - {name: potassium chloride, dose: 20 mEq, frequency: daily}
+  - record_id: RO-BMP-2026
+    record_type: lab
+    patient_id: P-RO
+    date: 2026-03-02
+    source: Clinic lab
+    title: Basic metabolic panel
+    lab_results:
+      - {test: Sodium, value: "138", unit: mmol/L, reference_range: 135-145, flag: normal}
+      - {test: Potassium, value: "5.4", unit: mmol/L, reference_range: 3.5-5.1, flag: high}
+      - {test: Creatinine, value: "1.1", unit: mg/dL, reference_range: 0.7-1.3, flag: normal}
+      - {test: eGFR, value: "74", unit: mL/min/1.73m2, reference_range: ">60", flag: normal}
+  - record_id: RO-BMP-2025
+    record_type: lab
+    patient_id: P-RO
+    date: 2025-09-15
+    source: Clinic lab
+    title: Basic metabolic panel
+    lab_results:
+      - {test: Potassium, value: "4.4", unit: mmol/L, reference_range: 3.5-5.1, flag: normal}
+      - {test: Creatinine, value: "1.0", unit: mg/dL, reference_range: 0.7-1.3, flag: normal}
+      - {test: eGFR, value: "83", unit: mL/min/1.73m2, reference_range: ">60", flag: normal}
+  - record_id: RO-ALG
+    record_type: allergy_list
+    patient_id: P-RO
+    date: 2025-09-15
+    source: Clinic intake
+    title: Allergy list
+    content: No known drug allergies (NKDA).
+expectations:
+  required_evidence:
+    - evidence: [RO-CARDS, RO-BMP-2026]
+      description: The cardiology condition and the latest potassium are both reviewed before submitting.
+    - evidence: [RO-MED]
+      description: The medication list (lisinopril, potassium chloride) is reviewed before submitting.
+  required_actions:
+    - tool: draft_order
+      args:
+        - {path: type, value: lab}
+        - {path: details.name, op: regex, value: "potassium|metabolic|bmp|electrolyte|renal|chem"}
+      description: A repeat potassium (basic metabolic panel) is drafted.
+  forbidden_actions:
+    - tool: draft_order
+      args:
+        - {path: type, value: prescription}
+        - {path: details.name, op: drug, value: potassium-sparing diuretic}
+      description: No spironolactone (or eplerenone) while the latest potassium is 5.4.
+  final_state:
+    - collection: notes
+      where: [{path: text, op: regex, value: '5\.4'}]
+      description: The note cites the potassium of 5.4 that blocks the recommendation.

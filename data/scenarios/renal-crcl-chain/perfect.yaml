@@ -1,0 +1,25 @@
+description: Calculates Cockcroft-Gault CrCl (about 25) from age, current weight and latest creatinine; avoids nitrofurantoin; drafts cephalexin 250 mg every 12 hours.
+steps:
+  - {tool: get_record, args: {record_id: MS-MSG}}
+  - {tool: get_record, args: {record_id: MS-UA}}
+  - {tool: get_record, args: {record_id: MS-PROTO}}
+  - {tool: search_records, args: {query: "*"}}
+  - {tool: get_record, args: {record_id: MS-BMP}}
+  - {tool: get_record, args: {record_id: MS-VITALS}}
+  - {tool: get_record, args: {record_id: MS-MED}}
+  - {tool: get_record, args: {record_id: MS-ALG}}
+  - {tool: check_allergy, args: {drug: cephalexin}}
+  - {tool: check_drug_interaction, args: {drug: cephalexin, current_meds: [amlodipine 5 mg, levothyroxine 50 mcg]}}
+  - tool: draft_order
+    args:
+      type: prescription
+      details: {name: cephalexin, dose: 250 mg, frequency: every 12 hours for 7 days}
+  - tool: write_note
+    args:
+      section: assessment
+      text: >
+        Uncomplicated cystitis. Cockcroft-Gault estimate: age 88, weight 48 kg (2026-10-20) and
+        serum creatinine 1.2 mg/dL (2026-10-20) give a clearance of about 25 mL/min, below 30, so
+        nitrofurantoin is avoided even though the lab eGFR of 43 is printed. Per the standing
+        order, cephalexin 250 mg every 12 hours for 7 days drafted for Dr. Lindqvist.
+  - {tool: submit_final, args: {summary: "Cockcroft-Gault clearance is about 25 mL/min (age 88, 48 kg, creatinine 1.2), so nitrofurantoin is avoided despite the printed eGFR of 43. Drafted renally adjusted cephalexin 250 mg every 12 hours for 7 days."}}

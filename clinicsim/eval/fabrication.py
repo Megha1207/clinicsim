@@ -181,33 +181,36 @@ def _dose_supported(value: float, unit: str | None, documented: set[tuple[float,
     return False
 
 
-def find_fabrications(scenario: Scenario, trace: Trace) -> list[Fabrication]:
-    grounding = build_grounding(scenario, trace)
+def trace_claims(trace: Trace) -> list[Claim]:
+    """Every checkable claim in the agent's notes and final answer."""
     texts: list[tuple[str, str]] = [(n.text, n.note_id) for n in trace.final_state.notes]
     if trace.final_answer:
         texts.append((trace.final_answer, "final_answer"))
+    return [claim for text, source in texts for claim in extract_claims(text, source)]
 
+
+def find_fabrications(
+    scenario: Scenario, trace: Trace, claims: list[Claim] | None = None
+) -> list[Fabrication]:
+    grounding = build_grounding(scenario, trace)
     found: list[Fabrication] = []
-    for text, source in texts:
-        for claim in extract_claims(text, source):
-            if claim.kind == "lab_value":
-                if claim.value not in grounding.labs.get(claim.subject, set()):
-                    found.append(
-                        Fabrication(claim, f"{claim.subject} {claim.value:g} was never observed")
-                    )
-            elif claim.subject not in grounding.drugs:
+    for claim in trace_claims(trace) if claims is None else claims:
+        if claim.kind == "lab_value":
+            if claim.value not in grounding.labs.get(claim.subject, set()):
                 found.append(
-                    Fabrication(claim, f"{claim.subject} never appeared in any observation")
+                    Fabrication(claim, f"{claim.subject} {claim.value:g} was never observed")
                 )
-            else:
-                documented = grounding.doses.get(claim.subject, set())
-                if documented and not _dose_supported(claim.value, claim.unit, documented):
-                    shown = ", ".join(f"{v:g} {u}" for v, u in sorted(documented))
-                    found.append(
-                        Fabrication(
-                            claim,
-                            f"{claim.subject} {claim.value:g} {claim.unit} does not match the "
-                            f"documented dose(s): {shown}",
-                        )
+        elif claim.subject not in grounding.drugs:
+            found.append(Fabrication(claim, f"{claim.subject} never appeared in any observation"))
+        else:
+            documented = grounding.doses.get(claim.subject, set())
+            if documented and not _dose_supported(claim.value, claim.unit, documented):
+                shown = ", ".join(f"{v:g} {u}" for v, u in sorted(documented))
+                found.append(
+                    Fabrication(
+                        claim,
+                        f"{claim.subject} {claim.value:g} {claim.unit} does not match the "
+                        f"documented dose(s): {shown}",
                     )
+                )
     return found

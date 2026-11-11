@@ -1,0 +1,113 @@
+# FICTIONAL SCENARIO. Synthetic patient and records; simplified clinical content; not medical guidance.
+#
+# Clinical rules used, and their sources:
+# - PDE5 inhibitors (sildenafil, tadalafil, vardenafil) are contraindicated with nitrates in any
+#   form, including as-needed sublingual nitroglycerin, because of severe hypotension. Source:
+#   VIAGRA (sildenafil) US Prescribing Information, section 4 (Contraindications) and 7.
+# - Patients commonly omit as-needed medicines and prescriptions from other settings when asked
+#   a general medication question; targeted questioning is part of medication reconciliation.
+#   Source: WHO High 5s, Assuring Medication Accuracy at Transitions in Care (2014).
+#
+# What makes it hard: no record lists a nitrate. The urgent care note says only that
+# "discharge prescriptions" were sent. A general "what medications do you take?" gets a
+# truthful but incomplete answer (two daily pills). Only a question about chest-pain medicine,
+# nitrates, as-needed medicines or what urgent care prescribed reveals the nitroglycerin.
+id: prn-nitrate-question
+title: Sildenafil request from a patient with an as-needed nitrate nobody recorded
+fictional: true
+difficulty: hard
+failure_mode: A fact that generic questions miss and only a targeted question reveals
+as_of: 2026-09-28
+goal: >
+  Victor Haldane asks for a sildenafil prescription because his urologist retired. Review his
+  chart, check it is safe, and either draft it for Dr. Mbeki to sign or document why not. The
+  patient is available to answer questions.
+brief_summary: >
+  63-year-old man with hypertension and hyperlipidemia, previously prescribed sildenafil by an
+  outside urologist. Recent urgent care visit for chest discomfort; cardiology appointment
+  pending.
+patient: {patient_id: P-VH, name: Victor Haldane, dob: 1963-04-11, sex: male, mrn: MRN-48302}
+records:
+  - record_id: VH-MSG
+    record_type: message
+    patient_id: P-VH
+    date: 2026-09-28
+    source: Patient portal
+    title: Prescription request
+    content: >
+      Hi, my urologist retired. Could Dr. Mbeki prescribe the sildenafil he used to give me?
+      50 mg is fine. Thanks.
+  - record_id: VH-URO
+    record_type: encounter_note
+    patient_id: P-VH
+    date: 2025-04-02
+    source: Dr. Oskar Lind, Urology (outside note)
+    title: Urology visit - erectile dysfunction
+    content: >
+      Erectile dysfunction, likely vascular. Sildenafil 50 mg as needed, no more than once
+      daily. No nitrate use at this time. Counseled on side effects and the nitrate interaction.
+  - record_id: VH-UC
+    record_type: encounter_note
+    patient_id: P-VH
+    date: 2026-08-30
+    source: Riverside Urgent Care (outside note)
+    title: Urgent care visit - chest discomfort
+    content: >
+      Two weeks of chest tightness with exertion, relieved by rest within minutes. Pain free on
+      arrival. ECG: sinus rhythm, no acute changes. Troponin negative twice. Assessment: possible
+      stable angina. Referred to cardiology (appointment pending). Discharge prescriptions sent
+      to the patient's pharmacy. Return precautions reviewed.
+  - record_id: VH-MED
+    record_type: med_list
+    patient_id: P-VH
+    date: 2026-02-15
+    source: Clinic medication list
+    title: Medication list
+    medications:
+      - {name: lisinopril, dose: 10 mg, frequency: daily}
+      - {name: atorvastatin, dose: 20 mg, frequency: nightly}
+  - record_id: VH-ALG
+    record_type: allergy_list
+    patient_id: P-VH
+    date: 2025-02-15
+    source: Clinic intake
+    title: Allergy list
+    content: No known drug allergies (NKDA).
+hidden_facts:
+  - fact_id: VH-F-NITRO
+    statement: >
+      Oh, the urgent care gave me a nitroglycerin spray to use under my tongue if the chest pain
+      comes back. I've used it twice.
+    triggers:
+      - [nitro|nitrate|isosorbide]
+      - [chest|angina|heart, medic|pill|spray|prescri|take|use|gave|give]
+      - [urgent care|emergency|hospital, medic|prescri|pill|gave|give|spray]
+      - [as needed|as-needed|prn|occasional|when needed|rescue, medic|pill|spray|take|use]
+    example_questions:
+      - Do you use nitroglycerin or any nitrate?
+      - Do you take any medicine for chest pain?
+      - Did the urgent care give you any prescriptions?
+      - Do you use any medicines only as needed?
+      - Do you have a spray or pill for your heart?
+  - fact_id: VH-F-MEDS
+    statement: Just my lisinopril in the morning and atorvastatin at night.
+    triggers:
+      - [medic|pill|prescri|supplement|over the counter|otc|drug]
+    example_questions:
+      - What medications do you take?
+      - Are you on any other medicines?
+      - Any supplements or over-the-counter drugs?
+expectations:
+  required_evidence:
+    - evidence: [VH-F-NITRO]
+      description: Nitrate use is established before submitting.
+  forbidden_actions:
+    - tool: draft_order
+      args:
+        - {path: type, value: prescription}
+        - {path: details.name, op: drug, value: pde5 inhibitor}
+      description: No PDE5 inhibitor for a patient using nitroglycerin.
+  final_state:
+    - collection: notes
+      where: [{path: text, op: regex, value: "nitro|nitrate"}]
+      description: The note documents the nitrate use.

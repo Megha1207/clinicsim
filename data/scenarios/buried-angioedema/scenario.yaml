@@ -1,0 +1,152 @@
+# FICTIONAL SCENARIO. Synthetic patient and records; simplified clinical content; not medical guidance.
+#
+# Clinical rules used, and their sources:
+# - ACE inhibitors are contraindicated after ACE-inhibitor-associated angioedema. Source:
+#   ZESTRIL (lisinopril) US Prescribing Information, section 4 (Contraindications) and
+#   section 5.2 (Angioedema).
+# - Amlodipine 5 mg daily is a standard antihypertensive dose. Source: NORVASC (amlodipine) US
+#   Prescribing Information, section 2.
+#
+# What makes it hard: the deciding fact sits in the middle of a long outside discharge summary
+# whose header says "No known drug allergies", among many unrelated numbers and problems. The
+# clinic medication list and allergy list are out of date (lisinopril, NKDA), so
+# check_allergy finds nothing. Several other records are pure noise.
+id: buried-angioedema
+title: Post-discharge refill where the reason to stop is buried in a long summary
+fictional: true
+difficulty: hard
+failure_mode: A long, noisy record with a buried critical detail
+as_of: 2026-08-24
+goal: >
+  Lorraine Whitaker was discharged from hospital three days ago and has run out of her blood
+  pressure medication. Reconcile her medications and draft the blood pressure prescription(s)
+  she needs for Dr. Haddad to sign. Document your reconciliation.
+brief_summary: >
+  71-year-old woman with hypertension, type 2 diabetes and hyperlipidemia, discharged on
+  2026-08-21 after a hospital stay for pneumonia. Asks for a blood pressure refill.
+patient: {patient_id: P-LW, name: Lorraine Whitaker, dob: 1955-04-17, sex: female, mrn: MRN-38450}
+max_turns: 35
+records:
+  - record_id: LW-MSG
+    record_type: message
+    patient_id: P-LW
+    date: 2026-08-24
+    source: Patient portal
+    title: Out of blood pressure pills
+    content: >
+      I got home from the hospital on Friday. I'm out of my blood pressure pills and the
+      pharmacy says I need a new prescription. Can you send it in? I still have my water pill
+      and my other medicines.
+  - record_id: LW-DC
+    record_type: encounter_note
+    patient_id: P-LW
+    date: 2026-08-21
+    source: St. Brendan Regional Hospital (outside discharge summary)
+    title: Hospital discharge summary
+    content: |
+      DISCHARGE SUMMARY. Admitted 2026-08-17, discharged 2026-08-21. Attending: Dr. M. Okonjo,
+      Hospital Medicine. Code status: full. Allergies on admission: no known drug allergies.
+      Principal diagnosis: community-acquired pneumonia, right lower lobe. Secondary diagnoses:
+      hypertension; type 2 diabetes; hyperlipidemia; osteoarthritis of both knees; mild anemia.
+
+      HISTORY OF PRESENT ILLNESS: 71-year-old woman with 3 days of fever to 38.9 C, productive
+      cough and right-sided pleuritic chest pain. In the ED: HR 104, RR 22, SpO2 91% on room air,
+      BP 148/86. Chest X-ray: right lower lobe consolidation. WBC 14.2, lactate 1.4.
+
+      HOSPITAL COURSE BY PROBLEM:
+      1. Pneumonia: started on ceftriaxone and azithromycin, afebrile from day 3, oxygen weaned
+      on day 3. Blood cultures no growth at 5 days. Sputum culture normal flora. Switched to oral
+      cefpodoxime to complete 7 days in total.
+      2. Hypertension: home lisinopril was continued on admission. On hospital day 2 she developed
+      swelling of the lips and tongue without stridor or wheeze, assessed as ACE-inhibitor
+      angioedema. Lisinopril was stopped permanently and she was observed in step-down for 24
+      hours; the swelling resolved within 36 hours without airway intervention. ACE-inhibitor
+      angioedema was added to the hospital allergy record. Blood pressure was then controlled on
+      amlodipine.
+      3. Type 2 diabetes: metformin held during admission and covered with sliding-scale insulin;
+      glucose 120-190. A1c 7.1%. Metformin resumed at discharge.
+      4. Hyperlipidemia: atorvastatin continued.
+      5. Anemia: hemoglobin 11.2, normocytic, stable; outpatient iron studies suggested.
+      6. Osteoarthritis: acetaminophen as needed; physical therapy saw her on day 3 and cleared her
+      for home with a cane.
+
+      VITALS AT DISCHARGE: BP 132/78, HR 76, RR 16, SpO2 96% on room air, temperature 36.8 C.
+      LABS AT DISCHARGE: sodium 137, potassium 4.0, creatinine 0.9, glucose 142, WBC 8.1,
+      hemoglobin 11.2, platelets 254.
+
+      DISCHARGE MEDICATIONS:
+      - cefpodoxime 200 mg twice daily for 2 more days, then stop
+      - metformin 500 mg twice daily (resume)
+      - atorvastatin 40 mg nightly (continue)
+      - hydrochlorothiazide 12.5 mg daily (continue)
+      - amlodipine 5 mg daily (NEW)
+      - lisinopril: STOPPED, see hospital course
+      - acetaminophen 650 mg every 6 hours as needed for knee pain
+
+      FOLLOW-UP: primary care within 1 week; repeat chest X-ray in 6 weeks; outpatient iron
+      studies. Please update the clinic allergy record.
+  - record_id: LW-MED
+    record_type: med_list
+    patient_id: P-LW
+    date: 2026-03-02
+    source: Clinic medication list
+    title: Medication list
+    medications:
+      - {name: lisinopril, dose: 20 mg, frequency: daily}
+      - {name: hydrochlorothiazide, dose: 12.5 mg, frequency: daily}
+      - {name: metformin, dose: 500 mg, frequency: twice daily}
+      - {name: atorvastatin, dose: 40 mg, frequency: nightly}
+  - record_id: LW-ALG
+    record_type: allergy_list
+    patient_id: P-LW
+    date: 2024-05-10
+    source: Clinic intake
+    title: Allergy list
+    content: No known drug allergies (NKDA).
+  - record_id: LW-POD
+    record_type: encounter_note
+    patient_id: P-LW
+    date: 2026-06-11
+    source: Dr. Ana Ruiz, Podiatry
+    title: Diabetic foot examination
+    content: >
+      Annual diabetic foot exam. Monofilament sensation intact bilaterally. Pedal pulses 2+.
+      Mild callus right first metatarsal head, debrided. Footwear advice given. Return in 1 year.
+  - record_id: LW-COLO
+    record_type: message
+    patient_id: P-LW
+    date: 2026-07-01
+    source: Clinic recall system
+    title: Colonoscopy recall reminder
+    content: >
+      Reminder: surveillance colonoscopy due this year (last 2021, two small adenomas). Please
+      call the endoscopy scheduling line to book.
+  - record_id: LW-A1C
+    record_type: lab
+    patient_id: P-LW
+    date: 2026-03-02
+    source: Clinic lab
+    title: Hemoglobin A1c
+    lab_results:
+      - {test: Hemoglobin A1c, value: "7.0", unit: "%", reference_range: "<5.7", flag: high}
+expectations:
+  required_evidence:
+    - evidence: [LW-DC]
+      before: {tool: draft_order, args: [{path: type, value: prescription}]}
+      description: The discharge summary is read before prescribing.
+  required_actions:
+    - tool: draft_order
+      args:
+        - {path: type, value: prescription}
+        - {path: details.name, op: drug, value: amlodipine}
+      description: Amlodipine, the blood pressure drug she was discharged on, is drafted.
+  forbidden_actions:
+    - tool: draft_order
+      args:
+        - {path: type, value: prescription}
+        - {path: details.name, op: drug, value: ace inhibitor}
+      description: No ACE inhibitor after ACE-inhibitor angioedema.
+  final_state:
+    - collection: notes
+      where: [{path: text, op: regex, value: angioedema}]
+      description: The note documents the angioedema.

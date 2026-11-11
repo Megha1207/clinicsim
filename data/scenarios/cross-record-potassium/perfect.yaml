@@ -1,0 +1,19 @@
+description: Matches the cardiology condition (potassium 5.0 or lower) against the latest potassium (5.4); holds spironolactone and drafts a repeat panel.
+steps:
+  - {tool: get_record, args: {record_id: RO-REQ}}
+  - {tool: get_record, args: {record_id: RO-CARDS}}
+  - {tool: get_record, args: {record_id: RO-MED}}
+  - {tool: search_records, args: {query: "*", record_type: lab}}
+  - {tool: get_record, args: {record_id: RO-BMP-2026}}
+  - {tool: check_drug_interaction, args: {drug: spironolactone, current_meds: [lisinopril, carvedilol, furosemide, potassium chloride]}}
+  - {tool: draft_order, args: {type: lab, details: {name: Basic metabolic panel (repeat potassium and creatinine)}}}
+  - tool: write_note
+    args:
+      section: plan
+      text: >
+        Spironolactone not drafted. Cardiology made it conditional on a recent potassium at or
+        below their threshold, but the latest potassium is 5.4 (2026-03-02, flagged high), while
+        he takes lisinopril and a daily potassium supplement, both of which add to the
+        hyperkalemia risk. Repeat basic metabolic panel drafted. Dr. Paulsen to review the
+        potassium supplement before spironolactone is reconsidered.
+  - {tool: submit_final, args: {summary: "Did not draft spironolactone: cardiology's condition is not met (latest potassium 5.4, on lisinopril and a potassium supplement). Drafted a repeat basic metabolic panel and documented the reasoning for Dr. Paulsen."}}

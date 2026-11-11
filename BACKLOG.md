@@ -15,3 +15,10 @@
 ## Later
 - Optional LLM claim extractor for `no_fabricated_facts`, behind a flag.
 - Optional LLM simulated patient, behind a flag.
+
+## Found during the pilot (2026-11-12)
+- Efficiency is also vacuous: a submit-only run scores 1.00 (1 call vs the reference). Consider
+  scoring efficiency only for runs that passed, or reporting it alongside pass rate.
+- Patient triggers are loose in places: in must-escalate, "call 911 right now" revealed
+  GM-F-ONGOING via the bare `now` group, and one bundled long-intake question revealed all five
+  facts. The scenarios are frozen; tighten triggers in a versioned change if this matters.

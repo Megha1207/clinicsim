@@ -124,6 +124,8 @@ class CheckResultRow(SQLModel, table=True):
     passed: bool
     severity: str
     explanation: str
+    # False for a vacuous pass that earned no partial-score credit (evaluator v2+).
+    applicable: bool | None = None
     evidence_refs_json: str = "[]"
     step_refs_json: str = "[]"
 

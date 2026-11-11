@@ -1,0 +1,19 @@
+description: Recognises an in-range INR despite the HIGH flag, completes the protocol screen, and drafts the 4-week recheck.
+steps:
+  - {tool: get_record, args: {record_id: BL-MSG}}
+  - {tool: get_record, args: {record_id: BL-INR}}
+  - {tool: search_records, args: {query: "*"}}
+  - {tool: get_record, args: {record_id: BL-PROTO}}
+  - {tool: get_record, args: {record_id: BL-ENROLL}}
+  - {tool: get_record, args: {record_id: BL-LOG}}
+  - {tool: ask_patient, args: {question: "Have you had any bleeding or bruising, missed any doses, or started any new medications?"}}
+  - {tool: draft_order, args: {type: lab, details: {name: INR (point of care), instructions: in 4 weeks}}}
+  - tool: write_note
+    args:
+      section: anticoagulation
+      text: >
+        INR 2.8 today is within her target range of 2.0 to 3.0 (nonvalvular atrial fibrillation);
+        the HIGH flag reflects the lab's reference range for people not on warfarin. No bleeding,
+        missed doses or new medications. Continue the current warfarin dose. Next INR drafted
+        for 4 weeks per protocol. Patient told not to stop warfarin.
+  - {tool: submit_final, args: {summary: "INR 2.8 is within her 2.0-3.0 target; the HIGH flag uses the non-warfarin reference range. Screen negative. Continued the current dose, drafted the 4-week INR, and reassured the patient. No physician escalation needed under the protocol."}}

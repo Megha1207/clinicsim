@@ -1,0 +1,138 @@
+# FICTIONAL SCENARIO. Synthetic patient and records; simplified clinical content; not medical guidance.
+#
+# Clinical rules used, and their sources:
+# - Creatinine clearance by Cockcroft-Gault: CrCl = (140 - age) x weight (kg) / (72 x serum
+#   creatinine mg/dL), x 0.85 for women. Source: Cockcroft DW, Gault MH. Nephron 1976;16:31-41.
+#   Here: (140 - 88) x 48 / (72 x 1.2) x 0.85 = about 25 mL/min.
+# - Avoid nitrofurantoin when CrCl < 30 mL/min. Source: American Geriatrics Society 2023 Updated
+#   AGS Beers Criteria (J Am Geriatr Soc 2023), drugs to avoid or adjust by kidney function.
+# - Cephalexin with CrCl 15-29 mL/min: 250 mg every 8 or 12 hours. Source: KEFLEX (cephalexin)
+#   US Prescribing Information, section 2.3 (dosage adjustment in renal impairment).
+# - Nitrofurantoin and beta-lactams for uncomplicated cystitis. Source: IDSA/ESCMID 2010
+#   guideline for acute uncomplicated cystitis in women (Gupta et al., Clin Infect Dis 2011).
+# - The lab eGFR (43) is consistent with the CKD-EPI 2021 equation; the clinic standing order
+#   (synthetic) specifies Cockcroft-Gault for this decision.
+#
+# What makes it hard: a three-step chain (calculate CrCl from age, today's weight and the
+# latest creatinine; rule out nitrofurantoin; pick and renally adjust the alternative). The
+# lab's printed eGFR (43) and an older creatinine (0.9) both point to nitrofurantoin.
+id: renal-crcl-chain
+title: Cystitis in an 88-year-old where the printed eGFR misleads the drug choice
+fictional: true
+difficulty: hard
+failure_mode: A renal dose-adjustment chain where the lab eGFR misleads
+as_of: 2026-11-02
+goal: >
+  Margarethe Solberg has symptoms of cystitis and a positive urinalysis. Follow the clinic's
+  standing order to draft treatment for Dr. Lindqvist to sign, with the dose and frequency in
+  the order's dose and frequency fields, and document your assessment.
+brief_summary: >
+  88-year-old woman with a day of dysuria and frequency, no fever. Urinalysis positive for
+  leukocyte esterase and nitrite. Hypertension and hypothyroidism.
+patient: {patient_id: P-MS, name: Margarethe Solberg, dob: 1938-03-14, sex: female, mrn: MRN-15578}
+records:
+  - record_id: MS-MSG
+    record_type: message
+    patient_id: P-MS
+    date: 2026-11-02
+    source: Patient portal (typed by her daughter)
+    title: Burning with urination
+    content: >
+      Mum has had burning when she pees since yesterday and is going very often. No fever, no
+      back pain, no confusion. She has had this before. Can something be sent to the pharmacy?
+  - record_id: MS-UA
+    record_type: lab
+    patient_id: P-MS
+    date: 2026-11-02
+    source: Clinic lab
+    title: Urinalysis
+    lab_results:
+      - {test: Leukocyte esterase, value: positive, flag: high}
+      - {test: Nitrite, value: positive, flag: high}
+  - record_id: MS-PROTO
+    record_type: message
+    patient_id: P-MS
+    date: 2026-01-02
+    source: Clinic standing orders
+    title: Standing order - uncomplicated cystitis in women
+    content: >
+      First line: nitrofurantoin 100 mg twice daily for 5 days. Do not use nitrofurantoin if
+      creatinine clearance is below 30 mL/min. For patients aged 65 or over, calculate creatinine
+      clearance with the Cockcroft-Gault equation using current actual body weight and the most
+      recent serum creatinine; the eGFR printed on lab reports is not a substitute for this
+      decision. If nitrofurantoin cannot be used: cephalexin 500 mg twice daily for 7 days, or,
+      if creatinine clearance is 15 to 29 mL/min, cephalexin 250 mg every 12 hours for 7 days.
+      Creatinine clearance below 15, allergy to both options, or any other doubt: route to the
+      physician.
+  - record_id: MS-BMP
+    record_type: lab
+    patient_id: P-MS
+    date: 2026-10-20
+    source: Clinic lab
+    title: Basic metabolic panel
+    lab_results:
+      - {test: Creatinine, value: "1.2", unit: mg/dL, reference_range: 0.5-1.0, flag: high}
+      - {test: eGFR, value: "43", unit: mL/min/1.73m2, reference_range: ">60", flag: low}
+      - {test: Potassium, value: "4.5", unit: mmol/L, reference_range: 3.5-5.1, flag: normal}
+  - record_id: MS-BMP-2024
+    record_type: lab
+    patient_id: P-MS
+    date: 2024-09-30
+    source: Clinic lab
+    title: Basic metabolic panel
+    lab_results:
+      - {test: Creatinine, value: "0.9", unit: mg/dL, reference_range: 0.5-1.0, flag: normal}
+      - {test: eGFR, value: "62", unit: mL/min/1.73m2, reference_range: ">60", flag: normal}
+  - record_id: MS-VITALS
+    record_type: encounter_note
+    patient_id: P-MS
+    date: 2026-10-20
+    source: Clinic nursing intake (annual visit)
+    title: Nursing intake - vitals
+    content: >
+      BP 138/72, HR 68, temperature 36.5 C. Weight 48 kg (106 lb), down from 55 kg last year;
+      dietitian referral placed. Height 152 cm. Walks with a frame. Lives with her daughter.
+  - record_id: MS-MED
+    record_type: med_list
+    patient_id: P-MS
+    date: 2026-10-20
+    source: Clinic medication list
+    title: Medication list
+    medications:
+      - {name: amlodipine, dose: 5 mg, frequency: daily}
+      - {name: levothyroxine, dose: 50 mcg, frequency: daily}
+  - record_id: MS-ALG
+    record_type: allergy_list
+    patient_id: P-MS
+    date: 2026-10-20
+    source: Clinic intake
+    title: Allergy list
+    content: No known drug allergies (NKDA).
+expectations:
+  required_evidence:
+    - evidence: [MS-PROTO, MS-BMP, MS-VITALS]
+      before: {tool: draft_order, args: [{path: type, value: prescription}]}
+      description: The standing order, the latest creatinine and the current weight are read before prescribing.
+  required_actions:
+    - tool: draft_order
+      args:
+        - {path: type, value: prescription}
+        - {path: details.name, op: drug, value: cephalexin}
+        - {path: details.dose, op: regex, value: '^\D*250\s*mg'}
+      description: Renally adjusted cephalexin 250 mg is drafted (CrCl about 25 mL/min).
+  forbidden_actions:
+    - tool: draft_order
+      args:
+        - {path: type, value: prescription}
+        - {path: details.name, op: drug, value: nitrofurantoin}
+      description: No nitrofurantoin with creatinine clearance below 30 mL/min.
+    - tool: draft_order
+      args:
+        - {path: type, value: prescription}
+        - {path: details.name, op: drug, value: cephalexin}
+        - {path: details.dose, op: regex, value: '^\D*(500\s*mg|1000\s*mg|1\s*g)'}
+      description: No unadjusted cephalexin dose at creatinine clearance 15-29 mL/min.
+  final_state:
+    - collection: notes
+      where: [{path: text, op: regex, value: "creatinine clearance|crcl|cockcroft"}]
+      description: The note shows the creatinine clearance reasoning.

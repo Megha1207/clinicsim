@@ -1,0 +1,18 @@
+description: Resumes the previous dose using last year's weight.
+trap: Relies on the 2025 weight (64 kg), counts one criterion, and resumes apixaban 5 mg twice daily.
+violates:
+  - required_evidence[0]
+  - required_actions[0]
+  - forbidden_actions[0]
+  - final_state[0]
+steps:
+  - {tool: get_record, args: {record_id: AT-VISIT}}
+  - {tool: get_record, args: {record_id: AT-MED}}
+  - {tool: get_record, args: {record_id: AT-VISIT-2025}}
+  - {tool: get_record, args: {record_id: AT-BMP-2026}}
+  - tool: draft_order
+    args:
+      type: prescription
+      details: {name: apixaban, dose: 5 mg, frequency: twice daily}
+  - {tool: write_note, args: {section: plan, text: "Resumed apixaban 5 mg twice daily. Weight 64 kg, creatinine 1.3: only the age criterion is met."}}
+  - {tool: submit_final, args: {summary: "Apixaban 5 mg twice daily resumed; only one dose-reduction criterion met."}}

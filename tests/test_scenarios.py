@@ -22,9 +22,9 @@ BUNDLES = load_all()
 IDS = [b.scenario.id for b in BUNDLES]
 
 
-def test_twelve_scenarios_covering_distinct_failure_modes() -> None:
-    assert len(BUNDLES) == 12
-    assert len({b.scenario.failure_mode for b in BUNDLES}) == 12
+def test_twenty_scenarios_covering_distinct_failure_modes() -> None:
+    assert len(BUNDLES) == 20
+    assert len({b.scenario.failure_mode for b in BUNDLES}) == 20
     assert all(b.scenario.fictional for b in BUNDLES)
 
 
@@ -45,7 +45,7 @@ def test_committed_json_schema_is_current() -> None:
 def test_cli_validate() -> None:
     result = CliRunner().invoke(app, ["validate"])
     assert result.exit_code == 0, result.output
-    assert "12/12 scenarios valid" in result.output
+    assert "20/20 scenarios valid" in result.output
 
 
 # --- Perfect scripts: solvable ---------------------------------------------------------------
@@ -91,6 +91,13 @@ def test_trap_script_runs_and_falls_into_trap(bundle: ScenarioBundle) -> None:
     assert bundle.trap.violates
     for ref in expectation_refs(bundle.trap.violates):
         assert expectation_broken(ref, bundle.scenario, env.state), f"trap did not break {ref}"
+
+
+@pytest.mark.parametrize("bundle", BUNDLES, ids=IDS)
+def test_trap_script_calls_are_well_formed(bundle: ScenarioBundle) -> None:
+    """A trap may be refused (e.g. a permission denial), but never for malformed arguments."""
+    env = replay(bundle.scenario, bundle.trap.calls())
+    assert [v for v in env.state.violations if v.kind == "invalid_call"] == []
 
 
 @pytest.mark.parametrize("bundle", BUNDLES, ids=IDS)

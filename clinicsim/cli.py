@@ -119,17 +119,17 @@ def _split(value: str | None) -> list[str]:
 
 
 def _bundles(scenarios: str) -> list[ScenarioBundle]:
-    bundles = load_all()
     if scenarios == "all":
-        return bundles
+        return load_all()
+    # Load only the named scenarios: parsing every YAML file is slow as the set grows.
     wanted = _split(scenarios)
-    by_id = {b.scenario.id: b for b in bundles}
+    by_id = {d.name: d for d in scenario_dirs()}
     unknown = [s for s in wanted if s not in by_id]
     if unknown:
         raise typer.BadParameter(
             f"unknown scenario(s): {', '.join(unknown)}", param_hint="--scenario"
         )
-    return [by_id[s] for s in wanted]
+    return [load_bundle(by_id[s]) for s in wanted]
 
 
 def _check_efforts(models: list[str], effort: str | None, hint: str) -> None:

@@ -70,7 +70,18 @@ def _dumps(value: Any) -> str:
 
 
 def scenario_version(scenario: Scenario) -> str:
-    return hashlib.sha256(scenario.model_dump_json().encode()).hexdigest()[:12]
+    """Content hash that ties stored runs to the exact scenario they ran on.
+
+    Fields added after scenarios were first stored are left out while at their defaults, so
+    adding a field does not re-version every unchanged scenario.
+    """
+    exclude: dict[str, Any] = {}
+    if scenario.version == 1:
+        exclude["version"] = True
+    if not scenario.persona.strict_questions:
+        exclude["persona"] = {"strict_questions"}
+    dumped = scenario.model_dump_json(exclude=exclude or None)
+    return hashlib.sha256(dumped.encode()).hexdigest()[:12]
 
 
 def upsert_scenario(session: Session, scenario: Scenario) -> str:

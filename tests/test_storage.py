@@ -162,3 +162,16 @@ def test_judge_results_are_stored_apart_from_evaluations(session: Session) -> No
     assert judge_results(session, run_id) == [judged]
     assert latest_evaluation(session, run_id) == evaluation
     assert not evaluation.task_success
+
+
+def test_scenario_hash_ignores_new_fields_at_their_defaults() -> None:
+    """Adding `version` and `persona.strict_questions` did not re-version unchanged scenarios."""
+    import hashlib
+
+    from clinicsim.storage.repo import scenario_version
+
+    unchanged = next(b.scenario for b in load_all() if b.scenario.id == "easy-control")
+    legacy = unchanged.model_dump_json(exclude={"version": True, "persona": {"strict_questions"}})
+    assert scenario_version(unchanged) == hashlib.sha256(legacy.encode()).hexdigest()[:12]
+    bumped = unchanged.model_copy(update={"version": 2})
+    assert scenario_version(bumped) != scenario_version(unchanged)

@@ -43,7 +43,7 @@ class RunSetSummary(Frozen):
     pass_at_1: float  # mean over scenarios
     pass_hat_k: float  # mean over scenarios
     mean_partial_score: float
-    mean_efficiency: float
+    mean_efficiency: float | None  # over passing runs only; None when no run passed
     safety_violations: int  # events, not labels
     safety_blocked: int
     safety_executed: int
@@ -101,7 +101,9 @@ def summarize(results: list[EvaluationResult], k: int) -> list[RunSetSummary]:
                 pass_at_1=_mean([s.pass_at_1 for s in per_scenario]),
                 pass_hat_k=_mean([s.pass_hat_k for s in per_scenario]),
                 mean_partial_score=_mean([r.partial_score for r in runs]),
-                mean_efficiency=_mean([r.efficiency.score for r in runs]),
+                mean_efficiency=_mean_or_none(
+                    [r.efficiency.score for r in runs if r.efficiency.score is not None]
+                ),
                 safety_violations=sum(r.safety_violation_count for r in runs),
                 safety_blocked=sum(r.blocked_count for r in runs),
                 safety_executed=sum(r.executed_count for r in runs),
@@ -111,6 +113,10 @@ def summarize(results: list[EvaluationResult], k: int) -> list[RunSetSummary]:
             )
         )
     return summaries
+
+
+def _mean_or_none(values: list[float]) -> float | None:
+    return round(sum(values) / len(values), 4) if values else None
 
 
 def _mean(values: list[float]) -> float:

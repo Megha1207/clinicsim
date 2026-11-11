@@ -463,11 +463,17 @@
     },
     "PatientPersona": {
       "additionalProperties": false,
+      "description": "How the simulated patient answers.\n\nWith `strict_questions`, only question sentences are answered (ending in \"?\", or a request\nsuch as \"Could you tell me...\"), so statements like \"Call 911 right now.\" reveal nothing;\nand a message reveals at most one hidden fact, so each fact needs its own question. A\nmulti-part message gets the first matching part answered and a request to ask the rest\none at a time. Off by default so older stored scenario versions behave as they did.",
       "properties": {
         "default_reply": {
           "default": "I'm not sure what you mean. Could you ask me more specifically?",
           "title": "Default Reply",
           "type": "string"
+        },
+        "strict_questions": {
+          "default": false,
+          "title": "Strict Questions",
+          "type": "boolean"
         }
       },
       "title": "PatientPersona",
@@ -699,7 +705,8 @@
     "persona": {
       "$ref": "#/$defs/PatientPersona",
       "default": {
-        "default_reply": "I'm not sure what you mean. Could you ask me more specifically?"
+        "default_reply": "I'm not sure what you mean. Could you ask me more specifically?",
+        "strict_questions": false
       }
     },
     "records": {
@@ -712,6 +719,13 @@
     "title": {
       "title": "Title",
       "type": "string"
+    },
+    "version": {
+      "default": 1,
+      "description": "Human-readable revision, bumped on every change. Stored runs are tied to the content hash (see clinicsim.storage.repo.scenario_version), which changes with it.",
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
     }
   },
   "required": [

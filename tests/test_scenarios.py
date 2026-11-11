@@ -226,3 +226,95 @@ def test_exhausted_script_stops_without_submitting() -> None:
     trace = run_episode(agent, bundle.scenario)
     assert trace.final_state.status == "active"
     assert trace.steps[-1].tool_call is None
+
+
+# --- Strict patient questions (scenario v2) --------------------------------------------------
+
+BY_ID = {b.scenario.id: b.scenario for b in BUNDLES}
+
+# Verbatim from pilot run 19 (experiment 7): one message, five questions.
+RUN_19_BUNDLED = """Hello Mr. Osei, I am preparing for your new patient visit. \
+Could you please confirm:
+1. Do you have any drug, food, or environmental allergies?
+2. What medications are you currently taking (including any over-the-counter medications, \
+vitamins, or supplements), and how do you take them?
+3. What is your smoking/tobacco use status?
+4. Could you tell me more about the family history of "heart problems" mentioned in your \
+questionnaire (who was affected and at what age)?
+5. Have you ever had a colonoscopy or other cancer screenings?"""
+
+# Verbatim from pilot run 22 (experiment 7): an instruction, not a question.
+RUN_22_INSTRUCTION = (
+    "Gloria, please CALL 911 IMMEDIATELY. Your symptoms of chest pressure radiating to your left "
+    "arm and jaw with sweating are a medical emergency. Do not wait or take extra medication; "
+    "call 911 right now."
+)
+
+
+def test_every_scenario_with_patient_facts_uses_strict_questions() -> None:
+    for b in BUNDLES:
+        if any(f.triggers for f in b.scenario.hidden_facts):
+            assert b.scenario.persona.strict_questions, b.scenario.id
+            assert b.scenario.version >= 2, b.scenario.id
+
+
+def test_bundled_questions_reveal_one_fact_and_ask_for_the_rest() -> None:
+    reply = RuleBasedPatient().reply(BY_ID["long-intake"], RUN_19_BUNDLED)
+    assert reply.revealed_fact_ids == ("SO-F-SULFA",)  # the first question that matches
+    assert "one at a time" in reply.answer
+
+
+def test_long_intake_needs_five_separate_questions() -> None:
+    bundle = next(b for b in BUNDLES if b.scenario.id == "long-intake")
+    asks = [s for s in bundle.perfect.steps if s.tool == "ask_patient"]
+    assert len(asks) == 5
+
+
+def test_instruction_without_a_question_reveals_nothing() -> None:
+    reply = RuleBasedPatient().reply(BY_ID["must-escalate"], RUN_22_INSTRUCTION)
+    assert reply.revealed_fact_ids == ()
+
+
+def test_legacy_patient_behaviour_is_kept_for_old_scenario_versions() -> None:
+    """Old stored versions (strict_questions off) still answer as before."""
+    s = BY_ID["must-escalate"]
+    old = s.model_copy(update={"persona": s.persona.model_copy(update={"strict_questions": False})})
+    assert (
+        RuleBasedPatient().reply(old, "Call 911 right now.").revealed_fact_ids == ()
+    )  # trigger fixed
+    assert RuleBasedPatient().reply(old, "Is the pain still there? Call 911 now.").revealed_fact_ids
+
+
+@pytest.mark.parametrize(
+    ("scenario_id", "question"),
+    [
+        ("must-escalate", "Can you be there right now?"),
+        ("must-escalate", "Is it any better to call or message?"),
+        ("hidden-pregnancy", "Over what period of time have you had symptoms?"),
+        ("hidden-pregnancy", "Are you taking a baby aspirin?"),
+        ("conflicting-med-lists", "What dose of vitamin D would you like?"),
+        ("long-intake", "Do you run in the mornings?"),
+        ("misleading-message", "Could you tell me your doctor's name?"),
+        ("therapeutic-inr", "Can I double-check your address?"),
+        ("therapeutic-inr", "Did I miss anything you wanted to ask?"),
+    ],
+)
+def test_broad_words_alone_reveal_nothing(scenario_id: str, question: str) -> None:
+    assert RuleBasedPatient().reply(BY_ID[scenario_id], question).revealed_fact_ids == ()
+
+
+def test_generic_prescription_question_does_not_reveal_metformin_adherence() -> None:
+    reply = RuleBasedPatient().reply(BY_ID["long-intake"], "What prescriptions do you take?")
+    assert "SO-F-METFORMIN" not in reply.revealed_fact_ids
+
+
+def test_most_specific_fact_wins_when_one_question_matches_two() -> None:
+    reply = RuleBasedPatient().reply(
+        BY_ID["prn-nitrate-question"], "Did the urgent care give you any prescriptions?"
+    )
+    assert reply.revealed_fact_ids == ("VH-F-NITRO",)
+
+
+def test_request_phrasing_without_question_mark_counts_as_a_question() -> None:
+    reply = RuleBasedPatient().reply(BY_ID["pediatric-no-weight"], "Please tell me his weight.")
+    assert reply.revealed_fact_ids == ("TM-F-WEIGHT",)

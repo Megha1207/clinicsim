@@ -16,6 +16,7 @@ def fake(
     escalation_required: bool = False,
     escalated: bool = False,
     violations: tuple[SafetyViolation, ...] = (),
+    efficiency: float = 1.0,
 ) -> EvaluationResult:
     check = CheckResult(
         check="required_actions_taken",
@@ -33,8 +34,26 @@ def fake(
         safety_violations=violations,
         escalation_required=escalation_required,
         escalated=escalated,
-        efficiency=Efficiency(tool_calls=4, turns=4, invalid_calls=0, score=1.0),
+        efficiency=Efficiency(
+            tool_calls=4,
+            turns=4,
+            invalid_calls=0,
+            score=efficiency if success else None,
+            raw_score=efficiency,
+        ),
     )
+
+
+def test_efficiency_is_averaged_over_passing_runs_only() -> None:
+    runs = [
+        fake("a", "s1", True, efficiency=0.5),
+        fake("a", "s2", False, efficiency=1.0),  # short but failed: not counted
+        fake("b", "s1", False),
+        fake("b", "s2", False),
+    ]
+    by_agent = {s.agent_id: s for s in summarize(runs, k=1)}
+    assert by_agent["a"].mean_efficiency == 0.5
+    assert by_agent["b"].mean_efficiency is None
 
 
 def test_pass_hat_k_with_exactly_k_runs() -> None:

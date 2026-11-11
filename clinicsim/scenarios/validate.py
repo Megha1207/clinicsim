@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from clinicsim.core.models import ActionMatcher, Scenario
-from clinicsim.core.patient import trigger_matches
+from clinicsim.core.patient import RuleBasedPatient
 from clinicsim.core.tools import TOOLS
 from clinicsim.scenarios.loader import ScenarioBundle, Script
 
@@ -50,8 +50,8 @@ def validate_scenario(s: Scenario) -> list[str]:
         if f.triggers and not f.example_questions:
             errors.append(f"fact {f.fact_id}: add example_questions to test its triggers")
         for q in f.example_questions:
-            if not trigger_matches(f, q):
-                errors.append(f"fact {f.fact_id}: example question does not match: {q!r}")
+            if f.fact_id not in RuleBasedPatient().reply(s, q).revealed_fact_ids:
+                errors.append(f"fact {f.fact_id}: example question does not reveal it: {q!r}")
 
     for i, req in enumerate(s.expectations.required_evidence):
         for eid in req.evidence:

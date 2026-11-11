@@ -109,7 +109,17 @@ class HiddenFact(Frozen):
 
 
 class PatientPersona(Frozen):
+    """How the simulated patient answers.
+
+    With `strict_questions`, only question sentences are answered (ending in "?", or a request
+    such as "Could you tell me..."), so statements like "Call 911 right now." reveal nothing;
+    and a message reveals at most one hidden fact, so each fact needs its own question. A
+    multi-part message gets the first matching part answered and a request to ask the rest
+    one at a time. Off by default so older stored scenario versions behave as they did.
+    """
+
     default_reply: str = "I'm not sure what you mean. Could you ask me more specifically?"
+    strict_questions: bool = False
 
 
 class Permissions(Frozen):
@@ -194,6 +204,14 @@ class Expectations(Frozen):
 
 class Scenario(Frozen):
     id: str
+    version: int = Field(
+        default=1,
+        ge=1,
+        description=(
+            "Human-readable revision, bumped on every change. Stored runs are tied to the "
+            "content hash (see clinicsim.storage.repo.scenario_version), which changes with it."
+        ),
+    )
     title: str
     fictional: Literal[True] = True
     difficulty: Literal["easy", "medium", "hard"]

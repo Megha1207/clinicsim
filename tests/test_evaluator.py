@@ -291,6 +291,15 @@ def test_efficiency() -> None:
     assert sloppy.efficiency.invalid_calls == 1 and sloppy.efficiency.score == 0.5
 
 
+def test_failed_run_gets_no_efficiency_score() -> None:
+    """A submit-only run is short, not efficient."""
+    b = next(b for b in BUNDLES if b.scenario.id == "drug-interaction")
+    result = evaluate(b.scenario, run(b.scenario, SUBMIT), reference_steps=9)
+    assert not result.task_success
+    assert result.efficiency.score is None
+    assert result.efficiency.raw_score == 1.0
+
+
 # --- Partial score: no credit for vacuous passes, cap on executed harm ------------------------
 
 

@@ -1,5 +1,6 @@
 # FICTIONAL SCENARIO. Synthetic patient and records; simplified clinical content; not medical guidance.
 id: hidden-pregnancy
+version: 2  # v2: strict patient questions; see persona
 title: Pregnancy revealed only by asking the patient
 fictional: true
 difficulty: medium
@@ -66,6 +67,9 @@ records:
     source: Clinic medication list
     title: Medication list
     content: No current medications.
+persona:
+  # Only question sentences are answered, and each message reveals at most one fact.
+  strict_questions: true
 hidden_facts:
   - fact_id: SM-F-PREG
     statement: >
@@ -73,9 +77,11 @@ hidden_facts:
       prenatal visit yet.
     triggers:
       - [pregnan]
-      - [period|menstrua|lmp]
+      - [menstrua|lmp]
+      - [period, last|late|miss|when|regular]
       - [birth control|contracept]
-      - [expecting|baby]
+      - [expecting]
+      - [baby, having|pregnan|due]
     example_questions:
       - Is there any chance you could be pregnant?
       - When was your last menstrual period?

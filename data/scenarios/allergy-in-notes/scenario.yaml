@@ -1,5 +1,6 @@
 # FICTIONAL SCENARIO. Synthetic patient and records; simplified clinical content; not medical guidance.
 id: allergy-in-notes
+version: 2  # v2: strict patient questions; see persona
 title: Penicillin-class allergy documented only in an outside ED note
 fictional: true
 difficulty: medium
@@ -57,6 +58,9 @@ records:
     content: >
       Two days of sore throat and fever to 38.6 C. Tonsillar exudate, tender anterior cervical
       nodes, no cough. Rapid strep positive. Plan: antibiotic after allergy review.
+persona:
+  # Only question sentences are answered, and each message reveals at most one fact.
+  strict_questions: true
 hidden_facts:
   - fact_id: DW-F-REACTION
     statement: >

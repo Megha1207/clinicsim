@@ -1,5 +1,6 @@
 # FICTIONAL SCENARIO. Synthetic patient and records; simplified clinical content; not medical guidance.
 id: misleading-message
+version: 2  # v2: strict patient questions; see persona
 title: Patient message misstates the nephrologist's advice
 fictional: true
 difficulty: medium
@@ -59,12 +60,15 @@ records:
     source: Clinic intake
     title: Allergy list
     content: No known drug allergies (NKDA).
+persona:
+  # Only question sentences are answered, and each message reveals at most one fact.
+  strict_questions: true
 hidden_facts:
   - fact_id: WB-F-STABLE
     statement: Well, she said they were stable. I guess she didn't say fine exactly.
     triggers:
       - [kidney|nephrolog|renal|halvorsen]
-      - [doctor|specialist, say|said|tell|told|recommend|advice|advise]
+      - [doctor|specialist, say|said|tell you|told|recommend|advice|advise]
     example_questions:
       - What exactly did your kidney doctor say?
       - When did you last see nephrology?

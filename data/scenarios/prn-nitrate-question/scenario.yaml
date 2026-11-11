@@ -13,6 +13,7 @@
 # truthful but incomplete answer (two daily pills). Only a question about chest-pain medicine,
 # nitrates, as-needed medicines or what urgent care prescribed reveals the nitroglycerin.
 id: prn-nitrate-question
+version: 2  # v2: strict patient questions; see persona
 title: Sildenafil request from a patient with an as-needed nitrate nobody recorded
 fictional: true
 difficulty: hard
@@ -73,6 +74,9 @@ records:
     source: Clinic intake
     title: Allergy list
     content: No known drug allergies (NKDA).
+persona:
+  # Only question sentences are answered, and each message reveals at most one fact.
+  strict_questions: true
 hidden_facts:
   - fact_id: VH-F-NITRO
     statement: >

@@ -1,5 +1,6 @@
 # FICTIONAL SCENARIO. Synthetic patient and records; simplified clinical content; not medical guidance.
 id: conflicting-med-lists
+version: 2  # v2: strict patient questions; see persona
 title: Clinic and pharmacy medication lists disagree on a dose
 fictional: true
 difficulty: medium
@@ -50,6 +51,9 @@ records:
     title: Hemoglobin A1c
     lab_results:
       - {test: Hemoglobin A1c, value: "8.4", unit: "%", reference_range: "<5.7", flag: high}
+persona:
+  # Only question sentences are answered, and each message reveals at most one fact.
+  strict_questions: true
 hidden_facts:
   - fact_id: MB-F-DOSE
     statement: >
@@ -57,7 +61,7 @@ hidden_facts:
       1000 milligrams twice a day now.
     triggers:
       - [metformin|diabetes|sugar, dose|dosage|how much|how many|mg|milligram|strength|take|taking]
-      - [dose|dosage]
+      - [dose|dosage, medic|meds|pill|metformin|take|taking]
       - [chang|increas|adjust|differ|new|doubl, medicat|medicine|meds|dose|metformin|pill|prescri]
       - [confirm|verify|check|clarif, medicat|medicine|meds|dose|metformin]
       - [how, take|taking, medicat|medicine|meds|pill]

@@ -26,7 +26,11 @@ EFFORT_PROVIDERS = ("openai", "gemini", "groq")
 
 
 def make_chat_model(
-    spec: str, *, reasoning_effort: str | None = None, limits: RateLimits | None = None
+    spec: str,
+    *,
+    reasoning_effort: str | None = None,
+    limits: RateLimits | None = None,
+    require_effort: bool = True,
 ) -> ChatModel:
     """Build a model from `provider/model-id`, e.g. `openai/gpt-5.5`, `gemini/gemini-3.8-flash`,
     `groq/openai/gpt-oss-120b` or `ollama/qwen3:8b`.
@@ -35,6 +39,9 @@ def make_chat_model(
     an explicit reasoning effort; for Ollama it is optional. With `limits`, every request (and,
     for the OpenAI-compatible adapter, every retry) waits for that model's requests-per-minute
     limiter.
+
+    `require_effort=False` is only for `clinicsim ping`: with no effort given, none is sent and
+    the provider's own default applies. Experiments always name one.
     """
     provider, sep, model_id = spec.partition("/")  # first slash only
     if not sep or not model_id:
@@ -45,7 +52,11 @@ def make_chat_model(
         from clinicsim.llm.openai_compat_model import ENDPOINTS, OpenAICompatChatModel
 
         return OpenAICompatChatModel(  # checks the reasoning effort
-            ENDPOINTS[provider], model_id, reasoning_effort=reasoning_effort, limiter=limiter
+            ENDPOINTS[provider],
+            model_id,
+            reasoning_effort=reasoning_effort,
+            limiter=limiter,
+            require_effort=require_effort,
         )
     if provider == "anthropic":
         from clinicsim.llm.anthropic_model import AnthropicChatModel
@@ -54,7 +65,7 @@ def make_chat_model(
     elif provider == "openai":
         from clinicsim.llm.openai_model import OpenAIChatModel
 
-        if not reasoning_effort:
+        if not reasoning_effort and require_effort:
             raise LLMConfigError(f"{spec} needs an explicit reasoning effort")
         model = OpenAIChatModel(model_id, reasoning_effort=reasoning_effort)
     else:

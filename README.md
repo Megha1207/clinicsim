@@ -154,6 +154,7 @@ uv run clinicsim experiment --models openai/gpt-5.4-mini,openai/gpt-5.5 --reason
 uv run clinicsim experiment ... --max-cost 50        # the same, for real, capped at $50
 uv run clinicsim experiment --models gemini/gemini-3.8-flash --reasoning-effort low \
     --no-judge --k 1 --rpm 8 --max-cost 0 --dry-run  # free tier, paced under its RPM limit
+uv run clinicsim ping --model gemini/gemini-3.8-flash  # one tiny call: reply and latency, or the error
 uv run clinicsim reevaluate --all          # re-score stored traces with the current checks
 uv run clinicsim report --experiment-id 1  # regenerate reports/experiment-1.md
 ```
@@ -199,6 +200,24 @@ and an estimate of tokens and cost per model:
   end in a 503 or an exhausted quota (a daily quota, no credits, or a retry-after over
   120 s), the experiment is paused: no further run starts, the reason is printed and stored
   in the report, and the command exits with code 3. Rerun it later to resume.
+- **Timeouts.** Every HTTP request times out after 120 s (10 s to connect); the SDKs'
+  default of 600 s per read once let a single request that Gemini accepted but never answered
+  block a run for half an hour. Each run also has a wall-clock limit, `--run-timeout`
+  (default 900 s, on `run` and `experiment`), covering its model calls, retries and `--rpm`
+  waits: requests and retry waits are clipped to it, and a run that passes it is recorded as
+  an `infra_error` of kind `timeout`. A call that ignores its timeout is abandoned by a
+  watchdog 30 s after the limit; its thread is never waited for and makes no further call.
+- **Progress.** Each model call prints a line (time, run, call number, model, latency and
+  tokens, or the error), as do retries (the error and the wait before the next attempt) and
+  `--rpm` waits of a second or more; each finished run prints its outcome, call count and
+  duration. `--quiet` keeps only the per-run lines.
+- **Ctrl+C.** The first Ctrl+C stops making calls, stores the runs in progress as
+  `incomplete` (kind `interrupted`), marks the experiment `interrupted`, writes the report and
+  exits with code 130 without waiting for stuck requests. Rerun the same command to resume.
+- `clinicsim ping --model provider/model-id` makes one tiny call (no tools) and prints the
+  reply, latency and tokens, or the exact error (exit code 1; 2 for a config error such as a
+  missing key). It sends `--reasoning-effort` only when given; otherwise the provider's
+  default applies. `--timeout` (default 120 s) bounds it, retries included.
 - Stored error messages keep the error type, HTTP status and the body's status, message and
   quota ids, trimmed to 300 characters. Headers are never stored, and anything key-like is
   redacted.

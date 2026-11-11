@@ -319,7 +319,7 @@ def test_cli_stops_at_the_cap_mid_run(tmp_path: Path, monkeypatch: pytest.Monkey
     assert "Stopped at the spending cap" in result.flat
     report = (tmp_path / "experiment-1.md").read_text()
     assert "(reached; the experiment stopped early)" in report
-    assert "left incomplete because the spending cap was reached" in report
+    assert "Runs left incomplete (the spending cap was reached" in report
     with Session(make_engine(db)) as s:
         assert s.get(ExperimentRow, 1).status == "budget_exceeded"  # type: ignore[union-attr]
         assert {r.status for r in list_runs(s)} == {"incomplete"}

@@ -11,6 +11,7 @@ from collections import deque
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from clinicsim.llm import calls as llm_calls
 from clinicsim.llm.base import ChatModel, LLMResponse, Message
 
 WINDOW_SECONDS = 60.0
@@ -46,6 +47,8 @@ class RateLimiter:
                     self._sent.append(now)
                     return waited
                 delay = WINDOW_SECONDS - (now - self._sent[0])
+            # Reported as progress; raises if the wait would pass the run's deadline.
+            llm_calls.before_wait(delay)
             self._sleep(delay)
             waited += delay
 

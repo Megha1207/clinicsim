@@ -66,10 +66,10 @@ class RunRow(SQLModel, table=True):
     repeat: int = 0
     # completed: an agent outcome, evaluated (end_reason says how it ended).
     # infra_error: API error, timeout or rate limit; excluded from metrics.
-    # incomplete: not finished because the spending cap was reached; excluded from metrics.
+    # incomplete: not finished (spending cap reached, or Ctrl+C); excluded from metrics.
     status: str = "completed"
     end_reason: str | None = None  # submitted | turn_limit | token_limit | refusal | agent_stopped
-    # timeout | rate_limit | quota | unavailable | api_error | budget
+    # timeout | rate_limit | quota | unavailable | api_error | budget | interrupted
     error_kind: str | None = None
     error: str | None = None  # trimmed and redacted; never headers or keys
     # Set when a resumed experiment retried this run: the id of the run that replaced it.

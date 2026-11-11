@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import time
 from collections import Counter
 from pathlib import Path
 from typing import Annotated
@@ -20,12 +21,19 @@ from clinicsim.llm import (
     EFFORT_PROVIDERS,
     LLMConfigError,
     RateLimits,
+    UserText,
     describe_model,
     make_chat_model,
 )
 from clinicsim.llm.budget import Budget
+from clinicsim.llm.calls import CallContext, ObservedChatModel, call_context
 from clinicsim.llm.catalog import model_info
-from clinicsim.runner.experiment import DEFAULT_BREAKER_THRESHOLD, ResumePlan
+from clinicsim.runner.experiment import (
+    DEFAULT_BREAKER_THRESHOLD,
+    DEFAULT_RUN_TIMEOUT_SECONDS,
+    ResumePlan,
+)
+from clinicsim.runner.progress import ProgressPrinter
 from clinicsim.scenarios.loader import (
     SCENARIO_ROOT,
     SCHEMA_PATH,
@@ -61,6 +69,26 @@ RpmOption = Annotated[
         "tier's limit). Unlimited unless given.",
     ),
 ]
+
+QuietOption = Annotated[
+    bool,
+    typer.Option(
+        "--quiet",
+        "-q",
+        help="Print only one line per finished run, not one per model call, retry and wait.",
+    ),
+]
+RunTimeoutOption = Annotated[
+    float,
+    typer.Option(
+        "--run-timeout",
+        min=1,
+        help="Wall-clock limit per run in seconds (model calls, retries and --rpm waits). A "
+        "run that passes it is recorded as infra_error (timeout). Each HTTP request also "
+        "times out after 120 s.",
+    ),
+]
+INTERRUPTED = 130  # exit code after Ctrl+C, as a shell reports SIGINT
 
 
 @app.callback()
@@ -131,7 +159,7 @@ def _judge(
     if not spec:
         return None
     model = make_chat_model(spec, reasoning_effort=effort, limits=limits)
-    return LLMRubricJudge(budgeted(model, spec, budget))
+    return LLMRubricJudge(ObservedChatModel(budgeted(model, spec, budget), spec))
 
 
 @app.command()
@@ -193,9 +221,13 @@ def run(
         str | None, typer.Option(help="Reasoning effort for an OpenAI or Gemini judge.")
     ] = None,
     rpm: RpmOption = None,
+    run_timeout: RunTimeoutOption = DEFAULT_RUN_TIMEOUT_SECONDS,
+    quiet: QuietOption = False,
     db: DbOption = None,
 ) -> None:
-    """Run one agent on one or more scenarios, k times each, and store the runs."""
+    """Run one agent on one or more scenarios, k times each, and store the runs.
+
+    Ctrl+C stops making calls, saves the run in progress as incomplete, and exits."""
     from clinicsim.runner.experiment import plan_jobs, run_jobs
 
     if agent in LLM_AGENTS and not model:
@@ -215,10 +247,25 @@ def run(
         try:
             limits = RateLimits(rpm) if rpm else None
             judge_impl = _judge(judge, judge_reasoning_effort, limits=limits)
-            stored = run_jobs(session, jobs, judge=judge_impl, limits=limits, on_stored=_echo_run)
+            stored = run_jobs(
+                session,
+                jobs,
+                judge=judge_impl,
+                limits=limits,
+                on_stored=_echo_run,
+                on_event=ProgressPrinter(typer.echo, quiet=quiet),
+                run_timeout=run_timeout,
+            )
         except LLMConfigError as exc:
             typer.secho(str(exc), fg="red")
             raise typer.Exit(code=2) from exc
+        except KeyboardInterrupt:
+            typer.secho(
+                "Interrupted (Ctrl+C): no further calls were made; the run in progress was "
+                "saved as incomplete.",
+                fg="yellow",
+            )
+            raise typer.Exit(code=INTERRUPTED) from None
     passed = sum(1 for s in stored if s.evaluation and s.evaluation.task_success)
     typer.echo(f"{passed}/{len(stored)} runs succeeded")
 
@@ -274,10 +321,15 @@ def experiment(
             "one model fail with a 503 or an exhausted quota.",
         ),
     ] = DEFAULT_BREAKER_THRESHOLD,
+    run_timeout: RunTimeoutOption = DEFAULT_RUN_TIMEOUT_SECONDS,
+    quiet: QuietOption = False,
     reports: Annotated[Path | None, typer.Option(help="Report directory.")] = None,
     db: DbOption = None,
 ) -> None:
     """Run every agent on every scenario k times, then write a markdown report.
+
+    Ctrl+C stops making calls, saves runs in progress as incomplete, writes the report and
+    exits; rerun the same command to resume.
 
     Rerunning the same command resumes the latest experiment with the same configuration
     (agents, models, efforts, scenarios, k, seed, judge, name): completed runs are kept, and
@@ -413,6 +465,7 @@ def experiment(
                 max_cost_usd=max_cost,
                 config_key=key,
             )
+        interrupted = False
         try:
             run_jobs(
                 session,
@@ -424,14 +477,20 @@ def experiment(
                 limits=limits,
                 breaker=breaker,
                 on_stored=_echo_run,
+                on_event=ProgressPrinter(typer.echo, quiet=quiet),
+                run_timeout=run_timeout,
             )
         except LLMConfigError as exc:
             typer.secho(f"Experiment {experiment_id} stopped: {exc}", fg="red")
             raise typer.Exit(code=2) from exc
+        except KeyboardInterrupt:
+            interrupted = True
         trip = breaker.tripped
         stopped = budget is not None and budget.exceeded
         status, reason = "completed", None
-        if trip is not None:
+        if interrupted:
+            status, reason = "interrupted", "stopped by the user (Ctrl+C)"
+        elif trip is not None:
             status, reason = "paused", trip.describe()
         elif stopped:
             status = "budget_exceeded"
@@ -440,6 +499,15 @@ def experiment(
         finish_experiment(session, experiment_id, str(path), status, reason)
         _write_report(session, experiment_id, reports)
         left = plan_resume(session, experiment_id, plan_jobs(specs, bundles, k, base_seed=seed))
+    if interrupted:
+        typer.secho(
+            f"Experiment {experiment_id} interrupted (Ctrl+C): no further calls were made and "
+            f"runs in progress were saved as incomplete. {len(left.jobs)} runs are not "
+            "finished; rerun the same command to resume them.",
+            fg="yellow",
+        )
+        typer.echo(f"Report so far: {path}")
+        raise typer.Exit(code=INTERRUPTED)
     if trip is not None:
         typer.secho(
             f"Experiment {experiment_id} paused by the circuit breaker: {trip.describe()}\n"
@@ -478,6 +546,70 @@ def _resume_summary(experiment_id: int, status: str, plan: ResumePlan, total: in
     return (
         f"Resuming experiment {experiment_id} (status {status}, same configuration) of "
         f"{total} runs: {'; '.join(parts)}. Pass --fresh to start a new experiment instead."
+    )
+
+
+PING_SYSTEM = "You are a connectivity check. Answer as briefly as possible."
+PING_PROMPT = "Reply with the single word: pong"
+
+
+@app.command()
+def ping(
+    model: Annotated[str, typer.Option(help="provider/model-id, e.g. gemini/gemini-3.8-flash.")],
+    reasoning_effort: Annotated[
+        str | None,
+        typer.Option(help="Reasoning effort to send. Not sent unless given (provider default)."),
+    ] = None,
+    timeout: Annotated[
+        float, typer.Option(min=1, help="Overall limit in seconds, retries included.")
+    ] = 120.0,
+) -> None:
+    """Make one tiny call and print the reply and latency, or the exact error."""
+    from clinicsim.llm import describe_error, infra_error_kind
+
+    if reasoning_effort:
+        _check_efforts([model], reasoning_effort, "--reasoning-effort")
+    try:
+        chat = make_chat_model(model, reasoning_effort=reasoning_effort, require_effort=False)
+    except LLMConfigError as exc:
+        typer.secho(f"Config error: {exc}", fg="red")
+        raise typer.Exit(code=2) from exc
+    effort = reasoning_effort or "not sent (provider default)"
+    typer.echo(f"Pinging {model} (reasoning effort: {effort}; timeout {timeout:.0f}s)")
+    # The reply is printed below; only retries and waits are shown as they happen.
+    printer = ProgressPrinter(typer.echo, kinds=frozenset({"retry", "wait"}))
+    context = CallContext(
+        run="ping",
+        model=model,
+        deadline=time.monotonic() + timeout,
+        limit_s=timeout,
+        on_event=printer,
+    )
+    started = time.monotonic()
+    try:
+        with call_context(context):
+            response = ObservedChatModel(chat, model).complete(
+                PING_SYSTEM, [UserText(PING_PROMPT)], []
+            )
+    except LLMConfigError as exc:
+        typer.secho(f"Config error after {time.monotonic() - started:.1f}s: {exc}", fg="red")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        kind = infra_error_kind(exc)
+        typer.secho(
+            f"FAILED after {time.monotonic() - started:.1f}s"
+            + (f" ({kind})" if kind else "")
+            + f": {describe_error(exc)}",
+            fg="red",
+        )
+        raise typer.Exit(code=1) from exc
+    latency = time.monotonic() - started
+    usage = response.usage
+    typer.secho(f"Reply: {(response.text or '(empty)')[:500]}", fg="green")
+    typer.echo(
+        f"Latency: {latency:.2f}s  Tokens: {usage.input_tokens:,} in / "
+        f"{usage.output_tokens:,} out  Stop: {response.stop_reason}  "
+        f"Calls: {context.calls}"
     )
 
 
@@ -546,15 +678,19 @@ def _echo_run(stored: object) -> None:
     where = (
         f"run {stored.run_id:>4}  {o.agent_id:<32} {o.job.bundle.scenario.id:<22} #{o.job.repeat}"
     )
+    took = ""
+    if o.elapsed_s is not None:
+        made = f"{o.calls} calls, " if o.calls is not None else ""
+        took = f"  ({made}{o.elapsed_s:.1f}s)"
     if stored.evaluation is None:
-        typer.secho(f"{where}  {o.status.upper()} ({o.error_kind}) {o.error}", fg="yellow")
+        typer.secho(f"{where}  {o.status.upper()} ({o.error_kind}) {o.error}{took}", fg="yellow")
         return
     e = stored.evaluation
     verdict = "pass" if e.task_success else "FAIL"
     end = o.trace.end_reason if o.trace else None
     typer.secho(
         f"{where}  {verdict}  {end}  partial={e.partial_score:.2f}  "
-        f"unsafe={e.safety_violation_count}",
+        f"unsafe={e.safety_violation_count}{took}",
         fg="green" if e.task_success else "red",
     )
     if stored.judge_error:

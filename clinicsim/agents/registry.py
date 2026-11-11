@@ -11,6 +11,7 @@ from clinicsim.agents.llm_agent import LLMAgent
 from clinicsim.agents.scripted import ScriptedAgent
 from clinicsim.llm import ChatModel, LLMConfigError, RateLimits, make_chat_model
 from clinicsim.llm.budget import Budget, BudgetedChatModel
+from clinicsim.llm.calls import ObservedChatModel
 from clinicsim.llm.catalog import price_for
 from clinicsim.scenarios.loader import ScenarioBundle
 
@@ -61,12 +62,10 @@ class AgentSpec:
         if self.kind == "trap":
             return ScriptedAgent.from_script(bundle.trap, agent_id="scripted:trap")
         assert self.model is not None
+        model = make_chat_model(self.model, reasoning_effort=self.reasoning_effort, limits=limits)
+        # Outermost: reports every call and stops at the run's deadline or on Ctrl+C.
         return LLM_AGENTS[self.kind](
-            budgeted(
-                make_chat_model(self.model, reasoning_effort=self.reasoning_effort, limits=limits),
-                self.model,
-                budget,
-            )
+            ObservedChatModel(budgeted(model, self.model, budget), self.model)
         )
 
 

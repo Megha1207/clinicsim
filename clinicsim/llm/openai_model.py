@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from clinicsim.core.trace import TokenUsage
+from clinicsim.llm import calls as llm_calls
 from clinicsim.llm.base import (
     AssistantTurn,
     LLMConfigError,
@@ -45,12 +46,12 @@ class OpenAIChatModel:
         self,
         model_id: str,
         *,
-        reasoning_effort: str,
+        reasoning_effort: str | None,
         max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
         client: Any = None,
     ) -> None:
         info = OPENAI_MODELS.get(model_id)
-        if info and reasoning_effort not in info.reasoning_efforts:
+        if info and reasoning_effort and reasoning_effort not in info.reasoning_efforts:
             raise LLMConfigError(
                 f"{model_id} does not support reasoning effort {reasoning_effort!r}; "
                 f"its documented values are {', '.join(info.reasoning_efforts)}"
@@ -62,7 +63,9 @@ class OpenAIChatModel:
             import openai
 
             try:
-                client = openai.OpenAI()
+                client = openai.OpenAI(
+                    timeout=llm_calls.http_timeout(llm_calls.REQUEST_TIMEOUT_SECONDS)
+                )
             except openai.OpenAIError as exc:  # raised when OPENAI_API_KEY is unset
                 raise LLMConfigError(f"OpenAI client could not be created: {exc}") from exc
         self._client = client
@@ -83,9 +86,10 @@ class OpenAIChatModel:
             "instructions": system,
             "input": items,
             "max_output_tokens": self.max_output_tokens,
-            "reasoning": {"effort": self.reasoning_effort},
             "store": False,
         }
+        if self.reasoning_effort:  # always set, except by `clinicsim ping` without an effort
+            kwargs["reasoning"] = {"effort": self.reasoning_effort}
         if tools:
             kwargs["tools"] = [
                 {
@@ -98,7 +102,7 @@ class OpenAIChatModel:
                 for t in tools
             ]
         try:
-            response = self._client.responses.create(**kwargs)
+            response = self._client.responses.create(**kwargs, timeout=llm_calls.http_timeout())
         except (openai.AuthenticationError, openai.PermissionDeniedError) as exc:
             raise LLMConfigError(f"OpenAI credentials rejected: {exc}") from exc
         except openai.NotFoundError as exc:
@@ -158,13 +162,13 @@ class OpenAIChatModel:
 
 
 def describe(
-    model_id: str, reasoning_effort: str, max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS
+    model_id: str, reasoning_effort: str | None, max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS
 ) -> dict[str, str]:
     """The request settings, for the report header. Needs no client or key."""
     verified = model_id in OPENAI_MODELS
     return {
         "api": "Responses (store=false)",
-        "reasoning_effort": reasoning_effort
+        "reasoning_effort": (reasoning_effort or "not sent (model default)")
         + ("" if verified else " (model not in catalog; unverified)"),
         "seed": "not supported (the Responses API has no seed parameter)",
         "max_output_tokens": str(max_output_tokens),

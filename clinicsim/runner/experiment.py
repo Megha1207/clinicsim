@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import queue
+import signal
 import threading
-from collections import Counter
+import time
+from collections import Counter, deque
 from collections.abc import Callable, Sequence
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field, replace
 
 from sqlmodel import Session
@@ -24,6 +26,7 @@ from clinicsim.core.trace import Trace
 from clinicsim.eval import EvaluationResult, RubricJudge
 from clinicsim.llm import LLMConfigError, RateLimits, describe_error, infra_error_kind
 from clinicsim.llm.budget import Budget, BudgetExceeded
+from clinicsim.llm.calls import CallContext, EventSink, RunCancelled, call_context
 from clinicsim.llm.errors import OUTAGE_KINDS
 from clinicsim.runner.episode import run_episode
 from clinicsim.scenarios.loader import ScenarioBundle
@@ -37,6 +40,13 @@ from clinicsim.storage import (
 )
 
 DEFAULT_BREAKER_THRESHOLD = 3
+# Wall-clock limit per run (all its model calls, retries and --rpm waits). Generous: at
+# --rpm 5 a 25-call run spends 5 minutes just being paced.
+DEFAULT_RUN_TIMEOUT_SECONDS = 900.0
+# How long past its deadline a run may go before the watchdog abandons it. Adapters stop at
+# the deadline on their own; this catches a call that ignores its timeout.
+WATCHDOG_GRACE_SECONDS = 30.0
+WATCHDOG_POLL_SECONDS = 0.5
 
 
 @dataclass(frozen=True)
@@ -63,6 +73,8 @@ class RunOutcome:
     status: str = "completed"  # completed | infra_error | incomplete
     error_kind: str | None = None
     error: str | None = None
+    elapsed_s: float | None = None  # wall-clock time of the run
+    calls: int | None = None  # model calls made; None when the runner decided the outcome
 
 
 @dataclass(frozen=True)
@@ -184,25 +196,53 @@ class CircuitBreaker:
 
 
 def execute(
-    job: RunJob, budget: Budget | None = None, limits: RateLimits | None = None
+    job: RunJob,
+    budget: Budget | None = None,
+    limits: RateLimits | None = None,
+    *,
+    run_timeout: float | None = None,
+    stop: threading.Event | None = None,
+    on_event: EventSink | None = None,
+    label: str | None = None,
 ) -> RunOutcome:
     """Run one episode.
 
     Turn limits, token limits and refusals end the episode normally: they are agent outcomes.
-    API errors, timeouts and rate limits (429s still failing after the adapter's retries)
-    become infra_error runs. Hitting the spending cap
-    makes the run incomplete. Config errors and any other exception (a harness bug) propagate.
+    API errors, timeouts, rate limits (429s still failing after the adapter's retries) and
+    passing the `run_timeout` wall-clock limit become infra_error runs. Hitting the spending
+    cap, or a stop request (Ctrl+C), makes the run incomplete. Config errors and any other
+    exception (a harness bug) propagate.
     """
     spec = job.spec
     model_id = spec.model.partition("/")[2] if spec.model else None
     if budget is not None and spec.is_llm and budget.exceeded:
         return RunOutcome(job, spec.label, model_id, None, "incomplete", "budget", "not started")
-    agent = spec.build(job.bundle, budget=budget, limits=limits)
+    started = time.monotonic()
+    context = CallContext(
+        run=label or _run_label(job),
+        model=spec.model,
+        deadline=started + run_timeout if run_timeout is not None else None,
+        limit_s=run_timeout,
+        stop=stop,
+        on_event=on_event,
+    )
+    with call_context(context):
+        context.emit("start")
+        outcome = _execute(job, budget, limits)
+    return replace(outcome, elapsed_s=time.monotonic() - started, calls=context.calls)
+
+
+def _execute(job: RunJob, budget: Budget | None, limits: RateLimits | None) -> RunOutcome:
+    agent = job.spec.build(job.bundle, budget=budget, limits=limits)
     try:
         trace = run_episode(agent, job.bundle.scenario, seed=job.seed)
     except BudgetExceeded as exc:
         return RunOutcome(
             job, agent.agent_id, agent.model_id, None, "incomplete", "budget", str(exc)
+        )
+    except RunCancelled as exc:
+        return RunOutcome(
+            job, agent.agent_id, agent.model_id, None, "incomplete", "interrupted", str(exc)
         )
     except LLMConfigError:
         raise
@@ -216,6 +256,26 @@ def execute(
     return RunOutcome(job, agent.agent_id, agent.model_id, trace)
 
 
+def _run_label(job: RunJob, position: str | None = None) -> str:
+    where = f"{job.spec.label} {job.bundle.scenario.id} #{job.repeat}"
+    return f"run {position} {where}" if position else f"run {where}"
+
+
+def _no_trace(job: RunJob, status: str, kind: str, error: str, elapsed: float) -> RunOutcome:
+    """An outcome decided by the runner itself (watchdog or Ctrl+C), not by the run."""
+    model_id = job.spec.model.partition("/")[2] if job.spec.model else None
+    return RunOutcome(job, job.spec.label, model_id, None, status, kind, error, elapsed_s=elapsed)
+
+
+@dataclass
+class _Running:
+    job: RunJob
+    started: float
+    # Set when the run is abandoned (watchdog) or the experiment stops (Ctrl+C, an error):
+    # its thread makes no further call, even if a stuck request returns later.
+    stop: threading.Event = field(default_factory=threading.Event)
+
+
 def run_jobs(
     session: Session,
     jobs: Sequence[RunJob],
@@ -227,45 +287,155 @@ def run_jobs(
     limits: RateLimits | None = None,
     breaker: CircuitBreaker | None = None,
     on_stored: Callable[[StoredRun], None] | None = None,
+    on_event: EventSink | None = None,
+    run_timeout: float | None = DEFAULT_RUN_TIMEOUT_SECONDS,
+    watchdog_grace: float = WATCHDOG_GRACE_SECONDS,
 ) -> list[StoredRun]:
-    """Execute jobs (concurrently if workers > 1); store and evaluate them on this thread.
+    """Execute jobs (up to `workers` at a time); store and evaluate them on this thread.
 
     Every job that starts is stored, including those left incomplete once the budget runs
     out. When the breaker trips, jobs not yet started are skipped and not stored (a resume
     starts them); runs already in flight finish and are stored.
-    """
 
-    def work(job: RunJob) -> RunOutcome | None:
-        # The breaker is checked and fed on the worker threads, in the order runs finish,
-        # so no job starts once it has tripped, however far behind storage is.
-        if breaker is not None and breaker.tripped is not None:
-            return None
-        outcome = execute(job, budget, limits)
+    Each run has `run_timeout` seconds of wall-clock time. Adapters stop at the deadline on
+    their own (request timeouts and retry waits are clipped to it); if a call ignores that and
+    the run is still going `watchdog_grace` seconds later, it is recorded as an infra_error
+    timeout and its thread is abandoned (worker threads are daemons, so they never hold up
+    exit).
+
+    On KeyboardInterrupt (Ctrl+C) no new call is made, runs in flight are stored as
+    incomplete ("interrupted"), and the KeyboardInterrupt is re-raised for the caller to
+    finish up. A resume retries those runs.
+    """
+    stop = threading.Event()  # the whole experiment: Ctrl+C or an error (and the judge)
+    finished: queue.Queue[tuple[int, RunOutcome | BaseException]] = queue.Queue()
+    pending = deque(enumerate(jobs))
+    running: dict[int, _Running] = {}
+    stored: list[StoredRun] = []
+
+    def worker(index: int, job: RunJob, run_stop: threading.Event) -> None:
+        try:
+            label = _run_label(job, f"{index + 1}/{len(jobs)}")
+            result: RunOutcome | BaseException = execute(
+                job,
+                budget,
+                limits,
+                run_timeout=run_timeout,
+                stop=run_stop,
+                on_event=on_event,
+                label=label,
+            )
+        except BaseException as exc:  # handed to the main thread, which re-raises it
+            result = exc
+        finished.put((index, result))
+
+    def record(outcome: RunOutcome) -> None:
         if breaker is not None:
             breaker.record(outcome)
-        return outcome
+        item = _store(session, outcome, experiment_id, judge, stop, on_event, run_timeout)
+        stored.append(item)
+        if on_stored:
+            on_stored(item)
 
-    stored: list[StoredRun] = []
-    pool = ThreadPoolExecutor(max_workers=max(1, workers))
     try:
-        futures = [pool.submit(work, job) for job in jobs]
-        for future in as_completed(futures):
-            outcome = future.result()
-            if outcome is None:  # skipped: the breaker had tripped
+        while pending or running:
+            while pending and len(running) < max(1, workers):
+                if breaker is not None and breaker.tripped is not None:
+                    pending.clear()  # not started, not stored: a resume starts them
+                    break
+                index, job = pending.popleft()
+                item = _Running(job, time.monotonic())
+                running[index] = item
+                threading.Thread(
+                    target=worker,
+                    args=(index, job, item.stop),
+                    name=f"run-{index + 1}",
+                    daemon=True,
+                ).start()
+            if not running:
+                break
+            try:
+                index, result = finished.get(timeout=WATCHDOG_POLL_SECONDS)
+            except queue.Empty:
+                _watchdog(running, run_timeout, watchdog_grace, record)
                 continue
-            item = _store(session, outcome, experiment_id, judge)
-            stored.append(item)
-            if on_stored:
-                on_stored(item)
-    except BaseException:
-        pool.shutdown(wait=False, cancel_futures=True)
+            if running.pop(index, None) is None:
+                continue  # abandoned by the watchdog; its late result is discarded
+            if isinstance(result, BaseException):
+                raise result  # a config error or a harness bug
+            record(result)
+    except KeyboardInterrupt:
+        _stop_all(stop, running)  # every run still going stops at its next call or wait
+        _save_interrupted(running, record)
         raise
-    pool.shutdown()
+    finally:
+        _stop_all(stop, running)
     return sorted(stored, key=lambda s: s.run_id)
 
 
+def _stop_all(stop: threading.Event, running: dict[int, _Running]) -> None:
+    stop.set()
+    for item in running.values():
+        item.stop.set()
+
+
+def _watchdog(
+    running: dict[int, _Running],
+    run_timeout: float | None,
+    grace: float,
+    record: Callable[[RunOutcome], None],
+) -> None:
+    if run_timeout is None:
+        return
+    now = time.monotonic()
+    for index, item in list(running.items()):
+        elapsed = now - item.started
+        if elapsed > run_timeout + grace:
+            del running[index]
+            item.stop.set()  # if the stuck call ever returns, the run makes no further call
+            record(
+                _no_trace(
+                    item.job,
+                    "infra_error",
+                    "timeout",
+                    f"RunTimeout: run exceeded its {run_timeout:.0f}s wall-clock limit; a model "
+                    f"call did not return within {grace:.0f}s after that, so it was abandoned",
+                    elapsed,
+                )
+            )
+
+
+def _save_interrupted(running: dict[int, _Running], record: Callable[[RunOutcome], None]) -> None:
+    """Store every run in flight as incomplete. A second Ctrl+C is ignored meanwhile."""
+    main = threading.current_thread() is threading.main_thread()
+    previous = signal.signal(signal.SIGINT, signal.SIG_IGN) if main else None
+    try:
+        now = time.monotonic()
+        for index, item in list(running.items()):
+            del running[index]
+            item.stop.set()
+            record(
+                _no_trace(
+                    item.job,
+                    "incomplete",
+                    "interrupted",
+                    "stopped by the user (Ctrl+C) while the run was in progress",
+                    now - item.started,
+                )
+            )
+    finally:
+        if main:
+            signal.signal(signal.SIGINT, previous)
+
+
 def _store(
-    session: Session, outcome: RunOutcome, experiment_id: int | None, judge: RubricJudge | None
+    session: Session,
+    outcome: RunOutcome,
+    experiment_id: int | None,
+    judge: RubricJudge | None,
+    stop: threading.Event | None = None,
+    on_event: EventSink | None = None,
+    run_timeout: float | None = None,
 ) -> StoredRun:
     job = outcome.job
     run_id = save_run(
@@ -289,8 +459,16 @@ def _store(
     evaluation = evaluate_run(session, run_id)
     judge_error = None
     if judge is not None and outcome.trace.final_answer:
+        context = CallContext(
+            run=f"judge run {run_id} {job.bundle.scenario.id} #{job.repeat}",
+            deadline=time.monotonic() + run_timeout if run_timeout is not None else None,
+            limit_s=run_timeout,
+            stop=stop,
+            on_event=on_event,
+        )
         try:
-            result = judge.judge(job.bundle.scenario, load_trace(session, run_id))
+            with call_context(context):
+                result = judge.judge(job.bundle.scenario, load_trace(session, run_id))
             save_judge_result(session, run_id, result)
         except LLMConfigError:
             raise

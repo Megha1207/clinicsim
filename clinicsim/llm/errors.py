@@ -56,7 +56,8 @@ def _redact(pattern: re.Pattern[str], text: str) -> str:
 def infra_error_kind(exc: BaseException) -> str | None:
     """Classify a provider exception as an infrastructure failure, or None if it is not one.
 
-    Kinds: timeout, quota (a 429 that will not clear soon: daily quota, no credits, or a
+    Kinds: timeout (an HTTP timeout, or the run passed its wall-clock limit), quota (a
+    429 that will not clear soon: daily quota, no credits, or a
     retry-after beyond MAX_RETRY_WAIT_SECONDS), rate_limit (any other 429), unavailable (503)
     and api_error (any other API error, e.g. a 400 or 500). They are excluded from the
     metrics; anything else is a bug in the harness and must surface.
@@ -64,6 +65,10 @@ def infra_error_kind(exc: BaseException) -> str | None:
     import anthropic
     import openai
 
+    from clinicsim.llm.calls import RunTimeout
+
+    if isinstance(exc, RunTimeout):
+        return "timeout"
     for sdk in (openai, anthropic):
         if isinstance(exc, sdk.APITimeoutError):
             return "timeout"

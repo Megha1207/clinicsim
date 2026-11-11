@@ -31,8 +31,13 @@ Ollama (https://docs.ollama.com/api/openai-compatibility, checked 2026-11-04), l
 The assistant message of each response is replayed unchanged on the next request (extra
 fields included, so any provider-specific data such as thought signatures survives).
 
+Every request has an explicit timeout (`calls.request_timeout()`: at most 120 s, and never
+past the run's wall-clock deadline). The SDK's default of 600 s per read let one request that
+Gemini accepted but never answered block a run for half an hour.
+
 The SDK's own retries are turned off: this adapter retries itself, so that every attempt
-passes through the `--rpm` limiter, and a retry-after hint is honoured however the server
+passes through the `--rpm` limiter, is reported as a progress event, and stops at the run's
+deadline, and a retry-after hint is honoured however the server
 sends it (header or google.rpc.RetryInfo body). 5xx responses (e.g. a 503 "model is
 overloaded") are retried for about two minutes, since such outages often last that long;
 400-type errors other than 429 are never retried.
@@ -48,6 +53,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from clinicsim.core.trace import TokenUsage
+from clinicsim.llm import calls as llm_calls
 from clinicsim.llm.base import (
     AssistantTurn,
     LLMConfigError,
@@ -58,7 +64,7 @@ from clinicsim.llm.base import (
     UserText,
 )
 from clinicsim.llm.catalog import CATALOGS
-from clinicsim.llm.errors import MAX_RETRY_WAIT_SECONDS
+from clinicsim.llm.errors import MAX_RETRY_WAIT_SECONDS, describe_error
 from clinicsim.llm.openai_model import parse_arguments
 from clinicsim.llm.pacing import RateLimiter, retry_after_seconds
 
@@ -135,11 +141,12 @@ class OpenAICompatChatModel:
         client: Any = None,
         limiter: RateLimiter | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        require_effort: bool = True,  # False only for `clinicsim ping`
     ) -> None:
-        if not reasoning_effort and endpoint.effort_required:
+        if not reasoning_effort and endpoint.effort_required and require_effort:
             raise LLMConfigError(f"{endpoint.name}/{model_id} needs an explicit reasoning effort")
         info = CATALOGS.get(endpoint.name, {}).get(model_id)
-        if info and reasoning_effort not in info.reasoning_efforts:
+        if info and reasoning_effort and reasoning_effort not in info.reasoning_efforts:
             raise LLMConfigError(
                 f"{endpoint.name}/{model_id} does not support reasoning effort "
                 f"{reasoning_effort!r}; its documented values are "
@@ -163,7 +170,12 @@ class OpenAICompatChatModel:
                     )
             import openai
 
-            client = openai.OpenAI(api_key=key, base_url=endpoint.base_url, max_retries=0)
+            client = openai.OpenAI(
+                api_key=key,
+                base_url=endpoint.base_url,
+                max_retries=0,
+                timeout=llm_calls.http_timeout(llm_calls.REQUEST_TIMEOUT_SECONDS),
+            )
         self._client = client
 
     def settings(self) -> dict[str, str]:
@@ -223,8 +235,11 @@ class OpenAICompatChatModel:
         while True:
             if self.limiter is not None:
                 self.limiter.acquire()
+            started = time.monotonic()
             try:
-                return self._client.chat.completions.create(**kwargs)
+                return self._client.chat.completions.create(
+                    **kwargs, timeout=llm_calls.http_timeout()
+                )
             except (openai.AuthenticationError, openai.PermissionDeniedError) as exc:
                 check = f" (check {self.endpoint.api_key_env})" if self.endpoint.api_key_env else ""
                 raise LLMConfigError(
@@ -244,7 +259,7 @@ class OpenAICompatChatModel:
                 if rate_limited >= RATE_LIMIT_RETRIES or wait > MAX_RETRY_WAIT_SECONDS:
                     raise  # an infra_error (rate_limit) for this run
                 rate_limited += 1
-                self._sleep(wait)
+                self._retry(exc, wait, started)
             except openai.InternalServerError as exc:  # any 5xx, e.g. 503 overloaded
                 wait = retry_after_seconds(exc)
                 if wait is None:
@@ -254,7 +269,7 @@ class OpenAICompatChatModel:
                 if server_errors >= SERVER_ERROR_RETRIES or wait > MAX_RETRY_WAIT_SECONDS:
                     raise  # an infra_error (unavailable for a 503) for this run
                 server_errors += 1
-                self._sleep(wait)
+                self._retry(exc, wait, started)
             except openai.APIConnectionError as exc:  # incl. timeouts
                 if self.endpoint.local and not isinstance(exc, openai.APITimeoutError):
                     # Nothing listening: a setup problem for the whole experiment, not a
@@ -265,8 +280,13 @@ class OpenAICompatChatModel:
                     ) from exc
                 if connection_errors >= CONNECTION_RETRIES:
                     raise
-                self._sleep(BACKOFF_SECONDS * 2**connection_errors)
+                self._retry(exc, BACKOFF_SECONDS * 2**connection_errors, started)
                 connection_errors += 1
+
+    def _retry(self, exc: Exception, wait: float, started: float) -> None:
+        """Report the failed attempt, check the wait fits in the run, then wait."""
+        llm_calls.before_retry(wait, describe_error(exc), time.monotonic() - started)
+        self._sleep(wait)
 
     def _wire(self, message: Message) -> list[dict[str, Any]]:
         if isinstance(message, UserText):

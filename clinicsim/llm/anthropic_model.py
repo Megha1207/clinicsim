@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from clinicsim.core.trace import TokenUsage
+from clinicsim.llm import calls as llm_calls
 from clinicsim.llm.base import (
     AssistantTurn,
     LLMConfigError,
@@ -40,7 +41,9 @@ class AnthropicChatModel:
         if client is None:
             import anthropic
 
-            client = anthropic.Anthropic()
+            client = anthropic.Anthropic(
+                timeout=llm_calls.http_timeout(llm_calls.REQUEST_TIMEOUT_SECONDS)
+            )
         self._client = client
 
     def complete(
@@ -59,7 +62,7 @@ class AnthropicChatModel:
         if self.effort:
             kwargs["output_config"] = {"effort": self.effort}
         try:
-            response = self._client.messages.create(**kwargs)
+            response = self._client.messages.create(**kwargs, timeout=llm_calls.http_timeout())
         except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as exc:
             raise LLMConfigError(f"Anthropic credentials rejected: {exc}") from exc
         except anthropic.NotFoundError as exc:

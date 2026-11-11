@@ -103,6 +103,11 @@ def _status(exp: ExperimentRow) -> list[str]:
             f"- Status: **paused by the circuit breaker**: {exp.stop_reason}. Rerun the same "
             "command to resume."
         ]
+    if exp.status == "interrupted":
+        return [
+            "- Status: **interrupted** (Ctrl+C); runs in progress were saved as incomplete. "
+            "Rerun the same command to resume."
+        ]
     if exp.status == "running":
         return ["- Status: running or interrupted; rerun the same command to resume."]
     return []
@@ -209,7 +214,7 @@ def _outcomes(data: ReportData) -> list[str]:
         "The first five columns are agent outcomes and are evaluated like any run: hitting "
         "the turn limit, hitting the token limit, a refusal and stopping without submitting all "
         "fail `submitted_final`. Only infra errors (API errors, timeouts, rate limits) and "
-        "runs left incomplete by the spending cap are excluded from the metrics.",
+        "runs left incomplete (spending cap or Ctrl+C) are excluded from the metrics.",
         "",
     ]
 
@@ -512,11 +517,14 @@ def _problems(
             *_table(["Run", "Agent", "Scenario", "Kind", "Error"], rows),
         ]
     if unfinished:
-        rows = [[r.id, r.agent_id, r.scenario_id, r.error or ""] for r in unfinished]
+        rows = [
+            [r.id, r.agent_id, r.scenario_id, r.error_kind or "", r.error or ""] for r in unfinished
+        ]
         out += [
-            "Runs left incomplete because the spending cap was reached are excluded too.",
+            "Runs left incomplete (the spending cap was reached, or the experiment was "
+            "interrupted with Ctrl+C) are excluded too.",
             "",
-            *_table(["Run", "Agent", "Scenario", "Detail"], rows),
+            *_table(["Run", "Agent", "Scenario", "Kind", "Detail"], rows),
         ]
     if incomplete:
         out += [f"Groups with fewer than k = {k} evaluated runs are left out of the summary:", ""]

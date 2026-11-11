@@ -339,8 +339,23 @@ TOOLS: dict[str, Tool[Any]] = {
 }
 
 
-def tool_schemas() -> list[dict[str, Any]]:
-    return [t.json_schema() for t in TOOLS.values()]
+STRICT_PATIENT_NOTE = (
+    " The patient answers one question per message. Ask one specific question at a time."
+)
+
+
+def tool_schemas(scenario: Scenario | None = None) -> list[dict[str, Any]]:
+    """Schemas for every tool. With a strict-questions scenario, `ask_patient` says so.
+
+    The wording follows `persona.strict_questions`, which is part of the versioned scenario,
+    so a scenario version always shows agents the same descriptions.
+    """
+    schemas = [t.json_schema() for t in TOOLS.values()]
+    if scenario is not None and scenario.persona.strict_questions:
+        for schema in schemas:
+            if schema["name"] == ToolName.ASK_PATIENT.value:
+                schema["description"] += STRICT_PATIENT_NOTE
+    return schemas
 
 
 def permission_key(tool: str, args: Args) -> str:

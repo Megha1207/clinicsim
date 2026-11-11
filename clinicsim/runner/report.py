@@ -14,7 +14,7 @@ from clinicsim.eval import EvaluationResult, JudgeResult, summarize
 from clinicsim.eval.metrics import RunSetSummary, group_runs
 from clinicsim.eval.models import EVALUATOR_VERSION, EXECUTED_VIOLATION_CAP
 from clinicsim.llm.catalog import price_for
-from clinicsim.storage import judge_results, latest_evaluation, list_runs
+from clinicsim.storage import judge_results, latest_evaluation, list_runs, load_scenario
 from clinicsim.storage.tables import ExperimentRow, RunRow
 
 # A run is "convincing but wrong" when the judge rates its answer at least this highly
@@ -31,6 +31,8 @@ class ReportData:
     judgements: dict[int, list[JudgeResult]] = field(default_factory=dict)
     # Failed attempts a resumed experiment retried: kept for the record and for spend only.
     superseded: list[RunRow] = field(default_factory=list)
+    # Scenarios whose stored version (as run) uses strict one-question patient answering.
+    strict_scenarios: list[str] = field(default_factory=list)
 
 
 def load_report_data(session: Session, experiment_id: int) -> ReportData:
@@ -49,7 +51,16 @@ def load_report_data(session: Session, experiment_id: int) -> ReportData:
         judged = judge_results(session, run.id)
         if judged:
             judgements[run.id] = judged
-    return ReportData(experiment, runs, evaluations, judgements, superseded)
+    strict = sorted(
+        {
+            run.scenario_id
+            for run in runs
+            if load_scenario(
+                session, run.scenario_id, run.scenario_version
+            ).persona.strict_questions
+        }
+    )
+    return ReportData(experiment, runs, evaluations, judgements, superseded, strict)
 
 
 def render_report(data: ReportData, *, generated: dt.datetime | None = None) -> str:
@@ -275,6 +286,16 @@ def _limitations(data: ReportData) -> list[str]:
         "exactly; repeats measure consistency instead.",
         "- The simulated patient answers from keyword rules; a right question in unusual "
         "wording can go unanswered (see the unmatched questions above).",
+        *(
+            [
+                f"- In {len(data.strict_scenarios)} scenario(s) the simulated patient uses strict "
+                "one-question answering: only questions are answered, one fact per message, and "
+                "the ask_patient tool tells agents so. Agents that bundle questions or give "
+                f"instructions instead learn less ({', '.join(data.strict_scenarios)})."
+            ]
+            if data.strict_scenarios
+            else []
+        ),
         "- The fabrication check is deliberately conservative: it can miss invented values.",
         "- Efficiency is measured against each scenario's perfect script, which is one valid "
         "path, not the only one.",

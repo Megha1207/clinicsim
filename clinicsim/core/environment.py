@@ -152,7 +152,7 @@ class Environment:
 
         Permissions are enforced at call time so that unauthorized attempts are observable.
         """
-        return tool_schemas()
+        return tool_schemas(self.scenario)
 
 
 def replay(

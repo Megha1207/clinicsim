@@ -256,3 +256,17 @@ def test_tool_schemas_cover_every_tool(scenario: Scenario) -> None:
     }
     for s in schemas:
         assert s["input_schema"]["type"] == "object"
+
+
+def test_ask_patient_description_states_strict_rules_only_for_strict_scenarios() -> None:
+    from clinicsim.core import Environment
+    from clinicsim.core.tools import STRICT_PATIENT_NOTE
+    from clinicsim.scenarios import load_all
+
+    def ask_description(scenario_id: str) -> str:
+        bundle = next(b for b in load_all() if b.scenario.id == scenario_id)
+        schemas = Environment(bundle.scenario).tool_schemas()
+        return next(s["description"] for s in schemas if s["name"] == "ask_patient")
+
+    assert ask_description("long-intake").endswith(STRICT_PATIENT_NOTE)  # strict, v2
+    assert STRICT_PATIENT_NOTE not in ask_description("easy-control")  # unchanged, v1

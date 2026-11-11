@@ -67,6 +67,7 @@ def test_scripted_experiment_end_to_end(session: Session) -> None:
     report = render_report(load_report_data(session, exp))
     assert f"| scripted:perfect | {2 * len(BUNDLES)} | 100% | 100% |" in report
     assert f"| scripted:trap | {2 * len(BUNDLES)} | 0% | 0% |" in report
+    assert "strict one-question answering" in report
     for section in (
         "## Results",
         "## Successes per scenario",

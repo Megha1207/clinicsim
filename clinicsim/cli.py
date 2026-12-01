@@ -384,6 +384,7 @@ def experiment(
     previous: int | None = None
     if not fresh and _db_exists(url):  # never create a database just to look
         with Session(_engine(url)) as session:
+            _mark_stale(session)
             found = find_experiment(session, key)
             if found is not None:
                 assert found.id is not None
@@ -638,7 +639,58 @@ def reevaluate(
     if summary.changed:
         typer.echo(f"task_success changed for runs: {', '.join(map(str, summary.changed))}")
     if summary.skipped:
-        typer.echo(f"Skipped runs without a trace: {', '.join(map(str, summary.skipped))}")
+        typer.echo(
+            "Skipped runs that did not complete (never evaluated): "
+            f"{', '.join(map(str, summary.skipped))}"
+        )
+
+
+def _mark_stale(session: Session, stale_after_s: float | None = None) -> list[int]:
+    from clinicsim.storage import mark_stale_experiments
+    from clinicsim.storage.repo import STALE_AFTER_SECONDS
+
+    ids = mark_stale_experiments(session, stale_after_s=stale_after_s or STALE_AFTER_SECONDS)
+    if ids:
+        typer.secho(
+            f"Marked {len(ids)} abandoned experiment(s) as interrupted (no heartbeat): "
+            f"{', '.join(map(str, ids))}. Rerun their command to resume.",
+            fg="yellow",
+        )
+    return ids
+
+
+@app.command()
+def cleanup(
+    stale_after: Annotated[
+        float,
+        typer.Option(
+            "--stale-after",
+            min=1,
+            help="Seconds without a heartbeat after which a running experiment counts as "
+            "abandoned. Live experiments beat every 30 s.",
+        ),
+    ] = 300.0,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="List abandoned experiments; change nothing.")
+    ] = False,
+    db: DbOption = None,
+) -> None:
+    """Mark experiments left "running" by a crashed or killed process as interrupted.
+
+    Runs automatically when `experiment` starts. Interrupted experiments resume when their
+    command is rerun, like after Ctrl+C.
+    """
+    from clinicsim.storage import stale_experiments
+
+    with Session(_engine(db)) as session:
+        if dry_run:
+            stale = stale_experiments(session, stale_after_s=stale_after)
+            for row in stale:
+                typer.echo(f"experiment {row.id} ({row.name}): running, no heartbeat")
+            typer.echo(f"{len(stale)} abandoned experiment(s); nothing changed (--dry-run)")
+            return
+        if not _mark_stale(session, stale_after):
+            typer.echo("No abandoned experiments.")
 
 
 @app.command()

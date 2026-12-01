@@ -192,6 +192,7 @@ def create_experiment(
         settings_json=_dumps(settings or {}),
         max_cost_usd=max_cost_usd,
         config_key=config_key,
+        heartbeat_at=_utcnow(),
     )
     session.add(row)
     session.commit()
@@ -215,8 +216,60 @@ def reopen_experiment(session: Session, experiment_id: int, *, max_cost_usd: flo
     row.status = "running"
     row.stop_reason = None
     row.max_cost_usd = max_cost_usd
+    row.heartbeat_at = _utcnow()
     session.add(row)
     session.commit()
+
+
+# A running experiment with no heartbeat for this long was left behind by a dead process.
+STALE_AFTER_SECONDS = 300.0
+STALE_REASON = (
+    "the process running it stopped without finishing (a crash or a kill); "
+    "runs in progress were lost"
+)
+
+
+def _utcnow() -> dt.datetime:
+    return dt.datetime.now(dt.UTC)
+
+
+def touch_experiment(session: Session, experiment_id: int) -> None:
+    """Record that a process is still running this experiment."""
+    row = session.get(ExperimentRow, experiment_id)
+    if row is not None and row.status == "running":
+        row.heartbeat_at = _utcnow()
+        session.add(row)
+        session.commit()
+
+
+def stale_experiments(
+    session: Session, *, stale_after_s: float = STALE_AFTER_SECONDS, now: dt.datetime | None = None
+) -> list[ExperimentRow]:
+    """Experiments marked running whose process is gone: no heartbeat (or, for rows from
+    before heartbeats, no creation) within `stale_after_s` seconds."""
+    cutoff = (now or _utcnow()) - dt.timedelta(seconds=stale_after_s)
+    running = session.exec(select(ExperimentRow).where(ExperimentRow.status == "running")).all()
+    return [
+        row
+        for row in running
+        if (_utc(row.heartbeat_at) or _utc(row.created_at) or cutoff) <= cutoff
+    ]
+
+
+def mark_stale_experiments(
+    session: Session, *, stale_after_s: float = STALE_AFTER_SECONDS, now: dt.datetime | None = None
+) -> list[int]:
+    """Mark stale running experiments as interrupted (resumable, like Ctrl+C) and return
+    their ids. A live experiment in another process keeps its heartbeat and is left alone."""
+    ids = []
+    for row in stale_experiments(session, stale_after_s=stale_after_s, now=now):
+        assert row.id is not None
+        row.status = "interrupted"
+        row.stop_reason = STALE_REASON
+        session.add(row)
+        ids.append(row.id)
+    session.commit()
+    return ids
 
 
 def finish_experiment(

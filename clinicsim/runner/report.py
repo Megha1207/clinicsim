@@ -86,6 +86,8 @@ def _status(exp: ExperimentRow) -> list[str]:
             f"- Status: **paused by the circuit breaker**: {exp.stop_reason}. Rerun the same "
             "command to resume."
         ]
+    if exp.status == "interrupted" and exp.stop_reason and "Ctrl+C" not in exp.stop_reason:
+        return [f"- Status: **interrupted**: {exp.stop_reason}. Rerun the same command to resume."]
     if exp.status == "interrupted":
         return [
             "- Status: **interrupted** (Ctrl+C); runs in progress were saved as incomplete. "

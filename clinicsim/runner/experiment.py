@@ -17,8 +17,10 @@ import threading
 import time
 from collections import Counter, deque
 from collections.abc import Callable, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 
+from sqlalchemy import Engine
 from sqlmodel import Session
 
 from clinicsim.agents.registry import AgentSpec
@@ -29,6 +31,7 @@ from clinicsim.llm.budget import Budget, BudgetExceeded
 from clinicsim.llm.calls import CallContext, EventSink, RunCancelled, call_context
 from clinicsim.llm.errors import OUTAGE_KINDS
 from clinicsim.runner.episode import EpisodeRecorder, run_episode
+from clinicsim.runner.heartbeat import Heartbeat
 from clinicsim.scenarios.loader import ScenarioBundle
 from clinicsim.storage import (
     evaluate_run,
@@ -327,6 +330,36 @@ def run_jobs(
     incomplete ("interrupted"), and the KeyboardInterrupt is re-raised for the caller to
     finish up. A resume retries those runs.
     """
+    # The heartbeat writes from its own thread, so it needs an engine (not a connection).
+    bind = session.get_bind()
+    beat = (
+        Heartbeat(bind, experiment_id)
+        if experiment_id is not None and isinstance(bind, Engine)
+        else None
+    )
+    with beat or nullcontext():
+        return _run_jobs(
+            session, jobs, experiment_id=experiment_id, judge=judge, workers=workers,
+            budget=budget, limits=limits, breaker=breaker, on_stored=on_stored,
+            on_event=on_event, run_timeout=run_timeout, watchdog_grace=watchdog_grace,
+        )  # fmt: skip
+
+
+def _run_jobs(
+    session: Session,
+    jobs: Sequence[RunJob],
+    *,
+    experiment_id: int | None,
+    judge: RubricJudge | None,
+    workers: int,
+    budget: Budget | None,
+    limits: RateLimits | None,
+    breaker: CircuitBreaker | None,
+    on_stored: Callable[[StoredRun], None] | None,
+    on_event: EventSink | None,
+    run_timeout: float | None,
+    watchdog_grace: float,
+) -> list[StoredRun]:
     stop = threading.Event()  # the whole experiment: Ctrl+C or an error (and the judge)
     finished: queue.Queue[tuple[int, RunOutcome | BaseException]] = queue.Queue()
     pending = deque(enumerate(jobs))

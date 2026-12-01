@@ -157,6 +157,7 @@ uv run clinicsim experiment --models gemini/gemini-3.8-flash --reasoning-effort 
 uv run clinicsim ping --model gemini/gemini-3.8-flash  # one tiny call: reply and latency, or the error
 uv run clinicsim reevaluate --all          # re-score stored traces with the current checks
 uv run clinicsim report --experiment-id 1  # regenerate reports/experiment-1.md
+uv run clinicsim cleanup --dry-run         # experiments left 'running' by a crashed process
 ```
 
 `experiment` requires `--models`, and either `--judge MODEL` or `--no-judge`. The judge must
@@ -214,6 +215,11 @@ and an estimate of tokens and cost per model:
 - **Ctrl+C.** The first Ctrl+C stops making calls, stores the runs in progress as
   `incomplete` (kind `interrupted`), marks the experiment `interrupted`, writes the report and
   exits with code 130 without waiting for stuck requests. Rerun the same command to resume.
+- **Crash recovery.** A running experiment's process updates a heartbeat every 30 s from
+  a background thread. `clinicsim cleanup` (also run automatically when `experiment`
+  starts) marks experiments still `running` with no heartbeat for 5 minutes as
+  `interrupted`, with the reason in the report. Rerun the same command to resume them.
+  An experiment running in another terminal keeps its heartbeat and is left alone.
 - `clinicsim ping --model provider/model-id` makes one tiny call (no tools) and prints the
   reply, latency and tokens, or the exact error (exit code 1; 2 for a config error such as a
   missing key). It sends `--reasoning-effort` only when given; otherwise the provider's

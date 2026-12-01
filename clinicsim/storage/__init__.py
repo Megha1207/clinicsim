@@ -14,6 +14,7 @@ from clinicsim.storage.repo import (
     load_scenario,
     load_trace,
     make_engine,
+    mark_stale_experiments,
     reevaluate,
     reopen_experiment,
     save_evaluation,
@@ -21,6 +22,8 @@ from clinicsim.storage.repo import (
     save_llm_calls,
     save_run,
     scenario_version,
+    stale_experiments,
+    touch_experiment,
     upsert_scenario,
 )
 
@@ -38,6 +41,7 @@ __all__ = [
     "load_scenario",
     "load_trace",
     "make_engine",
+    "mark_stale_experiments",
     "reevaluate",
     "reopen_experiment",
     "save_evaluation",
@@ -45,5 +49,7 @@ __all__ = [
     "save_llm_calls",
     "save_run",
     "scenario_version",
+    "stale_experiments",
+    "touch_experiment",
     "upsert_scenario",
 ]

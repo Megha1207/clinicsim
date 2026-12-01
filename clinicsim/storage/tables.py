@@ -50,6 +50,9 @@ class ExperimentRow(SQLModel, table=True):
     # judge, name if given): rerunning the same command finds and resumes this experiment.
     config_key: str | None = Field(default=None, index=True)
     report_path: str | None = None
+    # Updated every few seconds while a process runs the experiment. A "running"
+    # experiment whose heartbeat stopped was left behind by a crash or a kill.
+    heartbeat_at: dt.datetime | None = None
     created_at: dt.datetime = Field(default_factory=_now)
 
 

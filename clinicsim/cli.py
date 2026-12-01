@@ -94,7 +94,9 @@ INTERRUPTED = 130  # exit code after Ctrl+C, as a shell reports SIGINT
 @app.callback()
 def main() -> None:
     """All data is synthetic and fictional. Not a medical product."""
-    config.load_dotenv()
+    # A read-only deployment never calls a model, so it never reads the .env with API keys.
+    if not config.read_only():
+        config.load_dotenv()
 
 
 def _engine(db: str | None) -> Engine:
@@ -751,18 +753,40 @@ def export_seed(
 def serve(
     host: Annotated[str, typer.Option(help="Interface to listen on.")] = "127.0.0.1",
     port: Annotated[int, typer.Option(min=1, max=65535, help="Port to listen on.")] = 8000,
+    static: Annotated[
+        Path | None,
+        typer.Option(help="Built dashboard to serve at / (web/dist after `npm run build`)."),
+    ] = None,
+    read_only: Annotated[
+        bool,
+        typer.Option(
+            "--read-only",
+            help="Open the database read-only (the database refuses writes), skip migrations "
+            "and cleanup, and never read .env. Also set by CLINICSIM_READ_ONLY=1.",
+        ),
+    ] = False,
     db: DbOption = None,
 ) -> None:
-    """Serve the read-only HTTP API (docs at /docs). Marks abandoned experiments first."""
+    """Serve the HTTP API (docs at /docs) and, with --static, the dashboard."""
     import uvicorn
 
     from clinicsim.api import create_app
+    from clinicsim.storage import make_engine
 
-    engine = _engine(db)
-    with Session(engine) as session:
-        _mark_stale(session)
-    typer.echo(f"ClinicSim API on http://{host}:{port}/api (OpenAPI docs: /docs)")
-    uvicorn.run(create_app(engine), host=host, port=port, log_level="info")
+    read_only = read_only or config.read_only()
+    url = db or config.database_url()
+    if read_only:
+        engine = make_engine(url, read_only=True)
+    else:
+        engine = _engine(url)
+        with Session(engine) as session:
+            _mark_stale(session)
+    if static is not None and not (static / "index.html").is_file():
+        raise typer.BadParameter(f"{static}/index.html not found; run `npm run build` in web/")
+    mode = " (read-only)" if read_only else ""
+    typer.echo(f"ClinicSim on http://{host}:{port}{mode}: API at /api, OpenAPI docs at /docs")
+    app_ = create_app(engine, read_only=read_only, static_dir=static)
+    uvicorn.run(app_, host=host, port=port, log_level="info")
 
 
 @app.command()

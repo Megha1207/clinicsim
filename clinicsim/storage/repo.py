@@ -12,7 +12,7 @@ from typing import Any, get_args
 
 from alembic import command
 from alembic.config import Config as AlembicConfig
-from sqlalchemy import Connection, Engine, inspect, text
+from sqlalchemy import Connection, Engine, inspect, make_url, text
 from sqlmodel import Session, SQLModel, col, create_engine, delete, select
 
 from clinicsim.core.models import Scenario
@@ -68,13 +68,55 @@ _PRE_ALEMBIC_COLUMNS: dict[str, tuple[tuple[str, str, bool], ...]] = {
 }
 
 
-def make_engine(url: str) -> Engine:
+def make_engine(url: str, *, read_only: bool = False) -> Engine:
     """Create the engine and bring the database to the latest schema. The URL alone
-    selects SQLite or Postgres."""
+    selects SQLite or Postgres.
+
+    `read_only=True` (the hosted demo) opens the database so that the database itself
+    refuses every write: SQLite in `mode=ro`, Postgres with read-only transactions. No
+    migration runs; the database must already be at the latest revision.
+    """
+    if read_only:
+        engine = _read_only_engine(url)
+        current = _current_revision(engine)
+        head = _head_revision()
+        if current != head:
+            raise RuntimeError(
+                f"database is at schema revision {current}, not {head}; "
+                "migrate it (open it once without read-only) before serving it read-only"
+            )
+        return engine
     connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
     engine = create_engine(url, connect_args=connect_args)
     migrate(engine)
     return engine
+
+
+def _read_only_engine(url: str) -> Engine:
+    parsed = make_url(url)
+    if parsed.get_backend_name() == "sqlite":
+        path = parsed.database
+        if not path or path == ":memory:":
+            raise ValueError("a read-only SQLite database needs a file path")
+        if not Path(path).is_file():
+            raise FileNotFoundError(f"no database at {path}")
+        # SQLite's URI form opens the file read-only; any write raises.
+        ro = f"sqlite:///file:{Path(path).resolve()}?mode=ro&uri=true"
+        return create_engine(ro, connect_args={"check_same_thread": False})
+    return create_engine(url, connect_args={"options": "-c default_transaction_read_only=on"})
+
+
+def _current_revision(engine: Engine) -> str | None:
+    from alembic.migration import MigrationContext
+
+    with engine.connect() as conn:
+        return MigrationContext.configure(conn).get_current_revision()
+
+
+def _head_revision() -> str | None:
+    from alembic.script import ScriptDirectory
+
+    return ScriptDirectory.from_config(alembic_config()).get_current_head()
 
 
 def alembic_config(connection: Connection | None = None) -> AlembicConfig:

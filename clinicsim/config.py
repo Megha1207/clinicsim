@@ -27,3 +27,8 @@ def database_url() -> str:
 
 def reports_dir() -> Path:
     return Path(os.environ.get("CLINICSIM_REPORTS_DIR", DEFAULT_REPORTS_DIR))
+
+
+def read_only() -> bool:
+    """CLINICSIM_READ_ONLY=1: a read-only deployment (the hosted demo)."""
+    return os.environ.get("CLINICSIM_READ_ONLY", "").strip().lower() in ("1", "true", "yes")

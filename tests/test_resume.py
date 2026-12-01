@@ -11,7 +11,6 @@ from typing import Any
 import httpx2
 import openai
 import pytest
-from sqlalchemy import text
 from sqlmodel import Session, select
 from typer.testing import CliRunner
 
@@ -388,20 +387,6 @@ def test_plan_resume_retries_infra_error_and_incomplete_and_starts_missing_runs(
                 session, scenario=scenario, agent_id=spec.label, model_id=None, trace=None,
                 status="infra_error", supersedes=done.run_id,
             )  # fmt: skip
-
-
-def test_older_databases_gain_the_new_columns(tmp_path: Path) -> None:
-    url = f"sqlite:///{tmp_path / 'old.db'}"
-    engine = make_engine(url)
-    with engine.begin() as conn:  # make it look like a database from before this change
-        conn.execute(text("DROP INDEX ix_runs_superseded_by"))
-        conn.execute(text("ALTER TABLE runs DROP COLUMN superseded_by"))
-        conn.execute(text("DROP INDEX ix_experiments_config_key"))
-        conn.execute(text("ALTER TABLE experiments DROP COLUMN config_key"))
-        conn.execute(text("ALTER TABLE experiments DROP COLUMN stop_reason"))
-    with Session(make_engine(url)) as session:
-        create_experiment(session, name="t", k=1, agents=[], scenario_ids=[], config_key="abc")
-        assert list_runs(session, current=True) == []
 
 
 # --- Circuit breaker -------------------------------------------------------------------------

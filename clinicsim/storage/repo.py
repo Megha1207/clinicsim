@@ -6,9 +6,12 @@ import hashlib
 import json
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Engine, inspect, text
+from alembic import command
+from alembic.config import Config as AlembicConfig
+from sqlalchemy import Connection, Engine, inspect, text
 from sqlmodel import Session, SQLModel, col, create_engine, delete, select
 
 from clinicsim.core.models import Scenario
@@ -27,39 +30,93 @@ from clinicsim.storage.tables import (
     TraceStepRow,
 )
 
+MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
+# The first Alembic revision: the schema as it was when Alembic was introduced.
+BASELINE_REVISION = "0001"
+
+# Nullable columns added to the schema before Alembic, by the old in-place column adder. A
+# database created before Alembic may lack some of them; they are added before it is
+# stamped at the baseline. Frozen: later columns come from migrations only.
+_PRE_ALEMBIC_COLUMNS: dict[str, tuple[tuple[str, str, bool], ...]] = {
+    # table: (column, SQL type, indexed)
+    "experiments": (
+        ("judge_id", "VARCHAR", False),
+        ("max_cost_usd", "FLOAT", False),
+        ("stop_reason", "VARCHAR", False),
+        ("config_key", "VARCHAR", True),
+        ("report_path", "VARCHAR", False),
+    ),
+    "scenarios": (("failure_mode", "VARCHAR", False),),
+    "runs": (
+        ("experiment_id", "INTEGER", True),
+        ("model_id", "VARCHAR", False),
+        ("end_reason", "VARCHAR", False),
+        ("error_kind", "VARCHAR", False),
+        ("error", "VARCHAR", False),
+        ("superseded_by", "INTEGER", True),
+        ("final_answer", "VARCHAR", False),
+        ("reference_steps", "INTEGER", False),
+    ),
+    "trace_steps": (
+        ("agent_message", "VARCHAR", False),
+        ("tool_call_json", "VARCHAR", False),
+        ("tool_result_json", "VARCHAR", False),
+    ),
+    "check_results": (("applicable", "BOOLEAN", False),),
+}
+
 
 def make_engine(url: str) -> Engine:
-    """Create the engine and any missing tables. The URL alone selects SQLite or Postgres."""
+    """Create the engine and bring the database to the latest schema. The URL alone
+    selects SQLite or Postgres."""
     connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
     engine = create_engine(url, connect_args=connect_args)
-    SQLModel.metadata.create_all(engine)
-    _add_missing_columns(engine)
+    migrate(engine)
     return engine
 
 
-def _add_missing_columns(engine: Engine) -> None:
-    """Add columns introduced after a database was created. Only nullable columns are added
-    this way; anything else needs a real migration and fails loudly."""
-    inspector = inspect(engine)
+def alembic_config(connection: Connection | None = None) -> AlembicConfig:
+    config = AlembicConfig()
+    config.set_main_option("script_location", str(MIGRATIONS_DIR))
+    if connection is not None:
+        config.attributes["connection"] = connection
+    return config
+
+
+def migrate(engine: Engine) -> None:
+    """Bring the database to the latest schema.
+
+    - A new, empty database is created from the models and stamped at the latest revision.
+      This is fast, and `tests/test_migrations.py` checks it gives exactly the schema the
+      migrations build.
+    - A database created before Alembic is brought to the baseline and stamped with it.
+    - Every pending migration then runs.
+    """
     with engine.begin() as conn:
-        for table in SQLModel.metadata.sorted_tables:
-            present = {c["name"] for c in inspector.get_columns(table.name)}
-            for column in table.columns:
-                if column.name in present:
-                    continue
-                if not column.nullable:
-                    raise RuntimeError(
-                        f"database is missing non-nullable column {table.name}.{column.name}"
-                    )
-                kind = column.type.compile(engine.dialect)
-                conn.execute(text(f'ALTER TABLE {table.name} ADD COLUMN "{column.name}" {kind}'))
-                if column.index:
-                    conn.execute(
-                        text(
-                            f"CREATE INDEX IF NOT EXISTS ix_{table.name}_{column.name} "
-                            f'ON {table.name} ("{column.name}")'
-                        )
-                    )
+        tables = set(inspect(conn).get_table_names())
+        config = alembic_config(conn)
+        if not tables:
+            SQLModel.metadata.create_all(conn)
+            command.stamp(config, "head")
+            return
+        if "runs" in tables and "alembic_version" not in tables:
+            _upgrade_pre_alembic(conn)
+            command.stamp(config, BASELINE_REVISION)
+        command.upgrade(config, "head")
+
+
+def _upgrade_pre_alembic(conn: Connection) -> None:
+    inspector = inspect(conn)
+    for table, columns in _PRE_ALEMBIC_COLUMNS.items():
+        present = {c["name"] for c in inspector.get_columns(table)}
+        for name, kind, indexed in columns:
+            if name in present:
+                continue
+            conn.execute(text(f'ALTER TABLE {table} ADD COLUMN "{name}" {kind}'))
+            if indexed:
+                conn.execute(
+                    text(f'CREATE INDEX IF NOT EXISTS ix_{table}_{name} ON {table} ("{name}")')
+                )
 
 
 def _dumps(value: Any) -> str:

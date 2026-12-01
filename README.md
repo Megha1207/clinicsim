@@ -265,7 +265,19 @@ as a reviewer reading the answer would. It never sees the trace.
 ## Storage
 
 SQLModel on SQLite by default. Set `CLINICSIM_DATABASE_URL` to use Postgres; nothing else
-changes. Tables:
+changes.
+
+The schema is managed with Alembic (`clinicsim/migrations/`). Every command brings the
+database to the latest revision on startup: a new database is created from the models and
+stamped, and a database created before Alembic is brought to the baseline revision, stamped,
+and then upgraded. To add a migration after changing `clinicsim/storage/tables.py`:
+
+```bash
+uv run alembic revision --autogenerate -m "what changed"   # review the generated file
+uv run pytest tests/test_migrations.py                     # migrations == models, up and down
+```
+
+Tables:
 
 | Table | Holds |
 |---|---|

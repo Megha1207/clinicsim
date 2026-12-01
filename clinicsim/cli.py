@@ -694,6 +694,24 @@ def cleanup(
 
 
 @app.command()
+def serve(
+    host: Annotated[str, typer.Option(help="Interface to listen on.")] = "127.0.0.1",
+    port: Annotated[int, typer.Option(min=1, max=65535, help="Port to listen on.")] = 8000,
+    db: DbOption = None,
+) -> None:
+    """Serve the read-only HTTP API (docs at /docs). Marks abandoned experiments first."""
+    import uvicorn
+
+    from clinicsim.api import create_app
+
+    engine = _engine(db)
+    with Session(engine) as session:
+        _mark_stale(session)
+    typer.echo(f"ClinicSim API on http://{host}:{port}/api (OpenAPI docs: /docs)")
+    uvicorn.run(create_app(engine), host=host, port=port, log_level="info")
+
+
+@app.command()
 def report(
     experiment_id: Annotated[int, typer.Option("--experiment-id", help="Experiment to report.")],
     reports: Annotated[Path | None, typer.Option(help="Report directory.")] = None,

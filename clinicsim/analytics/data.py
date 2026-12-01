@@ -73,6 +73,7 @@ class RunFacts(Frozen):
     run_id: int
     experiment_id: int | None
     agent_id: str
+    model_id: str | None  # as stored: without the provider; None for scripted agents
     model_spec: str | None  # provider/model-id, when known
     scenario_id: str
     repeat: int
@@ -117,21 +118,69 @@ def run_cost(
     return price.cost(TokenUsage(input_tokens=input_tokens, output_tokens=output_tokens))
 
 
+def _model_matches(fact: RunFacts, model: str) -> bool:
+    """`model` is a full spec or a bare id. A full spec matches runs whose provider is that
+    one, or unknown (runs outside an experiment record no provider)."""
+    if "/" not in model:
+        return fact.model_id == model
+    return fact.model_id == model.partition("/")[2] and fact.model_spec in (model, None)
+
+
+class RunFilter(Frozen):
+    """Which runs to load. Every field narrows the selection; None means any."""
+
+    experiment_ids: tuple[int, ...] | None = None
+    run_ids: tuple[int, ...] | None = None
+    agent_ids: tuple[str, ...] | None = None
+    scenario_ids: tuple[str, ...] | None = None
+    # provider/model-id, or a bare model id. Runs store the bare id; a full spec is then
+    # matched against the run's experiment settings.
+    models: tuple[str, ...] | None = None
+    statuses: tuple[str, ...] | None = None  # completed | infra_error | incomplete
+    passed: bool | None = None  # True/False: evaluated runs that passed/failed
+    since: dt.datetime | None = None  # created at or after
+    until: dt.datetime | None = None  # created before
+    include_superseded: bool = False
+
+
 def load_run_facts(
     session: Session,
     *,
     experiment_ids: list[int] | None = None,
     run_ids: list[int] | None = None,
     include_superseded: bool = False,
+    where: RunFilter | None = None,
 ) -> list[RunFacts]:
     """Facts for the selected runs (all runs when nothing is selected), oldest first, each
-    with its latest evaluation (by evaluator version, then time)."""
+    with its latest evaluation (by evaluator version)."""
+    f = where or RunFilter()
+    if experiment_ids is not None or run_ids is not None or include_superseded:
+        f = f.model_copy(
+            update={
+                "experiment_ids": tuple(experiment_ids) if experiment_ids is not None else None,
+                "run_ids": tuple(run_ids) if run_ids is not None else None,
+                "include_superseded": include_superseded,
+            }
+        )
     query = select(RunRow).order_by(col(RunRow.id))
-    if experiment_ids is not None:
-        query = query.where(col(RunRow.experiment_id).in_(experiment_ids))
-    if run_ids is not None:
-        query = query.where(col(RunRow.id).in_(run_ids))
-    if not include_superseded:
+    if f.experiment_ids is not None:
+        query = query.where(col(RunRow.experiment_id).in_(f.experiment_ids))
+    if f.run_ids is not None:
+        query = query.where(col(RunRow.id).in_(f.run_ids))
+    if f.agent_ids is not None:
+        query = query.where(col(RunRow.agent_id).in_(f.agent_ids))
+    if f.scenario_ids is not None:
+        query = query.where(col(RunRow.scenario_id).in_(f.scenario_ids))
+    if f.models is not None:
+        bare = {m.partition("/")[2] if "/" in m else m for m in f.models}
+        query = query.where(col(RunRow.model_id).in_(bare))
+    if f.statuses is not None:
+        query = query.where(col(RunRow.status).in_(f.statuses))
+    if f.since is not None:
+        query = query.where(col(RunRow.created_at) >= f.since)
+    if f.until is not None:
+        query = query.where(col(RunRow.created_at) < f.until)
+    if not f.include_superseded:
         query = query.where(col(RunRow.superseded_by).is_(None))
     runs = list(session.exec(query).all())
     if not runs:
@@ -166,6 +215,7 @@ def load_run_facts(
                 run_id=run.id,
                 experiment_id=run.experiment_id,
                 agent_id=run.agent_id,
+                model_id=run.model_id,
                 model_spec=spec,
                 scenario_id=run.scenario_id,
                 repeat=run.repeat,
@@ -181,4 +231,8 @@ def load_run_facts(
                 created_at=run.created_at,
             )
         )
+    if f.models is not None:
+        facts = [x for x in facts if any(_model_matches(x, m) for m in f.models)]
+    if f.passed is not None:
+        facts = [x for x in facts if x.task_success is f.passed]
     return facts

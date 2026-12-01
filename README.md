@@ -309,3 +309,24 @@ start time, latency, tokens, retries, the response, and the cost at call time wi
 call produced it and when it started.
 `reevaluate` scores each run against the scenario version it actually saw. It replaces an
 evaluation from the same evaluator version and keeps those from older versions.
+
+## HTTP API
+
+`uv run clinicsim serve` starts a read-only FastAPI app on http://127.0.0.1:8000 (interactive
+docs at `/docs`). It serves what is stored; it never starts a run or calls a model.
+
+| Endpoint | Returns |
+|---|---|
+| `GET /api/runs` | Runs, newest first, paged. Filters: `model` (spec or bare id), `agent`, `scenario`, `experiment_id`, `status`, `passed`, `since`, `until`; repeat a list filter for several values |
+| `GET /api/runs/filters` | The values those filters can take |
+| `GET /api/runs/{id}` | One run: facts, the full (or partial) trace with every model call, evaluation and check results, judge results |
+| `GET /api/experiments`, `/api/experiments/{id}` | Experiments; one experiment's summary (everything the report shows, as data) |
+| `GET /api/experiments/{id}/report.md` | The Markdown report, rendered from stored results |
+| `GET /api/analytics/overview` | Pass rate, score, latency, cost and tokens per model, agent and scenario |
+| `GET /api/analytics/compare` | Two run sets (`a_*`, `b_*`: model, agent, experiment, time window) on the scenarios both ran |
+| `GET /api/analytics/regressions` | What got worse from `a_*` to `b_*`, matched by `agent`, `agent_kind` or `scenario` |
+| `GET /api/scenarios`, `/api/health`, `/api/meta` | Scenarios that ran; health; version and flags |
+
+Both the API and the Markdown report are built from `clinicsim/analytics/`, so they always
+agree. Environment: `CLINICSIM_READ_ONLY=1` and `CLINICSIM_DEMO=1` are shown by the
+dashboard; `CLINICSIM_CORS_ORIGINS` (default: the Vite dev server) lists browser origins.

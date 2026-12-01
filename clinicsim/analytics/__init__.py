@@ -3,6 +3,7 @@
 from clinicsim.analytics.data import (
     ExperimentData,
     RunFacts,
+    RunFilter,
     load_experiment_data,
     load_run_facts,
 )
@@ -12,6 +13,7 @@ __all__ = [
     "ExperimentData",
     "ExperimentSummary",
     "RunFacts",
+    "RunFilter",
     "load_experiment_data",
     "load_run_facts",
     "summarize_experiment",

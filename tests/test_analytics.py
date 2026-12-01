@@ -151,6 +151,7 @@ def fact(
         run_id=next(_ids),
         experiment_id=None,
         agent_id=agent,
+        model_id=None,
         model_spec=None,
         scenario_id=scenario,
         repeat=0,

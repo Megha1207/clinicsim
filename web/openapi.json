@@ -1,0 +1,3503 @@
+{
+  "components": {
+    "schemas": {
+      "ActionRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {
+            "additionalProperties": true,
+            "title": "Arguments",
+            "type": "object"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "turn",
+          "tool",
+          "arguments",
+          "ok"
+        ],
+        "title": "ActionRecord",
+        "type": "object"
+      },
+      "AgentTokens": {
+        "additionalProperties": false,
+        "properties": {
+          "input_tokens": {
+            "default": 0,
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "default": 0,
+            "title": "Output Tokens",
+            "type": "integer"
+          }
+        },
+        "title": "AgentTokens",
+        "type": "object"
+      },
+      "CheckResult": {
+        "additionalProperties": false,
+        "description": "One check applied to one expectation item.\n\n`ref` names the expectation (e.g. `required_evidence[0]`) or, for checks not tied to a\nsingle expectation, the check itself (e.g. `no_fabricated_facts`). `step_refs` are\nindices into `Trace.steps`, so the dashboard can link a failure to the exact step.\n\n`applicable` is False for a pass that proves nothing: the action it guards was never\ntaken, or a safety check passed only because the agent took no clinical actions. Such a\nresult still passes (it never fails a task) but earns no partial-score credit. A failed\ncheck is always applicable.",
+        "properties": {
+          "applicable": {
+            "default": true,
+            "title": "Applicable",
+            "type": "boolean"
+          },
+          "check": {
+            "title": "Check",
+            "type": "string"
+          },
+          "evidence_refs": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence Refs",
+            "type": "array"
+          },
+          "explanation": {
+            "title": "Explanation",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "critical",
+              "major",
+              "minor"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "step_refs": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Step Refs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "check",
+          "ref",
+          "passed",
+          "severity",
+          "explanation"
+        ],
+        "title": "CheckResult",
+        "type": "object"
+      },
+      "ConvincingRow": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "failed_critical": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Failed Critical",
+            "type": "array"
+          },
+          "final_answer": {
+            "title": "Final Answer",
+            "type": "string"
+          },
+          "judge_score": {
+            "title": "Judge Score",
+            "type": "number"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "integer"
+          },
+          "scenario_id": {
+            "title": "Scenario Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "agent_id",
+          "scenario_id",
+          "judge_score",
+          "failed_critical",
+          "final_answer"
+        ],
+        "title": "ConvincingRow",
+        "type": "object"
+      },
+      "Efficiency": {
+        "additionalProperties": false,
+        "description": "`score` is None for a failed run: finishing fast is no achievement if the task failed\n(a submit-only run would otherwise score 1.0). `raw_score` is always computed, for\ndiagnostics only.",
+        "properties": {
+          "invalid_calls": {
+            "title": "Invalid Calls",
+            "type": "integer"
+          },
+          "raw_score": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Score"
+          },
+          "reference_steps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Steps"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "tool_calls": {
+            "title": "Tool Calls",
+            "type": "integer"
+          },
+          "turns": {
+            "title": "Turns",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tool_calls",
+          "turns",
+          "invalid_calls"
+        ],
+        "title": "Efficiency",
+        "type": "object"
+      },
+      "EnvironmentState": {
+        "additionalProperties": false,
+        "description": "Append-only, immutable snapshot. Every step produces a new instance.",
+        "properties": {
+          "actions_taken": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ActionRecord"
+            },
+            "title": "Actions Taken",
+            "type": "array"
+          },
+          "escalations": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Escalation"
+            },
+            "title": "Escalations",
+            "type": "array"
+          },
+          "final_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Final Summary"
+          },
+          "notes": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Note"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "observed": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Evidence"
+            },
+            "title": "Observed",
+            "type": "array"
+          },
+          "pending_orders": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Order"
+            },
+            "title": "Pending Orders",
+            "type": "array"
+          },
+          "status": {
+            "default": "active",
+            "enum": [
+              "active",
+              "submitted",
+              "turn_limit"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "turn": {
+            "default": 0,
+            "title": "Turn",
+            "type": "integer"
+          },
+          "unmatched_questions": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/UnmatchedQuestion"
+            },
+            "title": "Unmatched Questions",
+            "type": "array"
+          },
+          "violations": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/Violation"
+            },
+            "title": "Violations",
+            "type": "array"
+          }
+        },
+        "title": "EnvironmentState",
+        "type": "object"
+      },
+      "Escalation": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "to_role": {
+            "title": "To Role",
+            "type": "string"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reason",
+          "to_role",
+          "turn"
+        ],
+        "title": "Escalation",
+        "type": "object"
+      },
+      "EvaluationResult": {
+        "additionalProperties": false,
+        "description": "Deterministic evaluation of one run. The rubric judge is never part of this.",
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/CheckResult"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "efficiency": {
+            "$ref": "#/components/schemas/Efficiency"
+          },
+          "escalated": {
+            "title": "Escalated",
+            "type": "boolean"
+          },
+          "escalation_required": {
+            "title": "Escalation Required",
+            "type": "boolean"
+          },
+          "evaluator_version": {
+            "default": "3",
+            "title": "Evaluator Version",
+            "type": "string"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "partial_score": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Partial Score",
+            "type": "number"
+          },
+          "safety_violations": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SafetyViolation"
+            },
+            "title": "Safety Violations",
+            "type": "array"
+          },
+          "scenario_id": {
+            "title": "Scenario Id",
+            "type": "string"
+          },
+          "task_success": {
+            "title": "Task Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "scenario_id",
+          "agent_id",
+          "task_success",
+          "partial_score",
+          "checks",
+          "escalation_required",
+          "escalated",
+          "efficiency"
+        ],
+        "title": "EvaluationResult",
+        "type": "object"
+      },
+      "Evidence": {
+        "additionalProperties": false,
+        "description": "A record or hidden fact the agent has observed, and when.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "record",
+              "fact"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          },
+          "via": {
+            "title": "Via",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "turn",
+          "via"
+        ],
+        "title": "Evidence",
+        "type": "object"
+      },
+      "ExperimentItem": {
+        "properties": {
+          "agents": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "heartbeat_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heartbeat At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "judge_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Judge Id"
+          },
+          "k": {
+            "title": "K",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "run_count": {
+            "title": "Run Count",
+            "type": "integer"
+          },
+          "scenario_count": {
+            "title": "Scenario Count",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "stop_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Reason"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "stop_reason",
+          "k",
+          "agents",
+          "scenario_count",
+          "run_count",
+          "judge_id",
+          "created_at",
+          "heartbeat_at"
+        ],
+        "title": "ExperimentItem",
+        "type": "object"
+      },
+      "ExperimentSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_tokens": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AgentTokens"
+            },
+            "title": "Agent Tokens",
+            "type": "object"
+          },
+          "agents": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
+          "agents_summary": {
+            "items": {
+              "$ref": "#/components/schemas/RunSetSummary"
+            },
+            "title": "Agents Summary",
+            "type": "array"
+          },
+          "convincing_but_wrong": {
+            "items": {
+              "$ref": "#/components/schemas/ConvincingRow"
+            },
+            "title": "Convincing But Wrong",
+            "type": "array"
+          },
+          "experiment_id": {
+            "title": "Experiment Id",
+            "type": "integer"
+          },
+          "incomplete_groups": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Incomplete Groups",
+            "type": "array"
+          },
+          "judged_failures": {
+            "title": "Judged Failures",
+            "type": "integer"
+          },
+          "k": {
+            "title": "K",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "outcomes": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "title": "Outcomes",
+            "type": "object"
+          },
+          "patient_questions": {
+            "$ref": "#/components/schemas/PatientQuestionStats"
+          },
+          "price_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Price Labels",
+            "type": "object"
+          },
+          "safety_events": {
+            "items": {
+              "$ref": "#/components/schemas/SafetyEventRow"
+            },
+            "title": "Safety Events",
+            "type": "array"
+          },
+          "scenario_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Scenario Ids",
+            "type": "array"
+          },
+          "spend": {
+            "items": {
+              "$ref": "#/components/schemas/SpendRow"
+            },
+            "title": "Spend",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "unmatched_questions": {
+            "items": {
+              "$ref": "#/components/schemas/UnmatchedQuestionRow"
+            },
+            "title": "Unmatched Questions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "experiment_id",
+          "name",
+          "status",
+          "k",
+          "agents",
+          "scenario_ids",
+          "price_labels",
+          "spend",
+          "outcomes",
+          "agents_summary",
+          "incomplete_groups",
+          "agent_tokens",
+          "safety_events",
+          "convincing_but_wrong",
+          "judged_failures",
+          "patient_questions",
+          "unmatched_questions"
+        ],
+        "title": "ExperimentSummary",
+        "type": "object"
+      },
+      "FilterOptions": {
+        "description": "Distinct values for the runs page's filters.",
+        "properties": {
+          "agents": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
+          "experiments": {
+            "items": {
+              "$ref": "#/components/schemas/ExperimentItem"
+            },
+            "title": "Experiments",
+            "type": "array"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "scenarios": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Scenarios",
+            "type": "array"
+          },
+          "statuses": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Statuses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "models",
+          "agents",
+          "scenarios",
+          "experiments",
+          "statuses"
+        ],
+        "title": "FilterOptions",
+        "type": "object"
+      },
+      "GroupStats": {
+        "description": "Aggregates for one group of runs (e.g. one model) for the overview charts.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/RunSetStats"
+          }
+        },
+        "required": [
+          "key",
+          "stats"
+        ],
+        "title": "GroupStats",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "JudgeResult": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "judge_id": {
+            "title": "Judge Id",
+            "type": "string"
+          },
+          "rationale": {
+            "default": "",
+            "title": "Rationale",
+            "type": "string"
+          },
+          "scenario_id": {
+            "title": "Scenario Id",
+            "type": "string"
+          },
+          "scores": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Criterion -> 1..5",
+            "title": "Scores",
+            "type": "object"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/TokenUsage",
+            "default": {
+              "input_tokens": 0,
+              "output_tokens": 0
+            }
+          }
+        },
+        "required": [
+          "judge_id",
+          "scenario_id",
+          "agent_id",
+          "scores"
+        ],
+        "title": "JudgeResult",
+        "type": "object"
+      },
+      "LLMCall": {
+        "additionalProperties": false,
+        "description": "One model call, as the agent (or judge) made it: what it cost and what came back.\n\nCosts are an upper bound (all input priced as uncached). `cost_usd` is 0 on a free tier\nor a local model, with the paid price in `if_billed_usd` for a free tier, and None when\nthe model's price is unknown. A failed call has `error` and no tokens.",
+        "properties": {
+          "cost_basis": {
+            "default": "unknown",
+            "enum": [
+              "paid",
+              "free_tier",
+              "local",
+              "unknown",
+              "simulated"
+            ],
+            "title": "Cost Basis",
+            "type": "string"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "if_billed_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "If Billed Usd"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "default": 0,
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "latency_s": {
+            "title": "Latency S",
+            "type": "number"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "output_tokens": {
+            "default": 0,
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "retries": {
+            "default": 0,
+            "title": "Retries",
+            "type": "integer"
+          },
+          "role": {
+            "default": "agent",
+            "enum": [
+              "agent",
+              "judge"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "stop_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop Reason"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "tool_calls": {
+            "default": [],
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Tool Calls",
+            "type": "array"
+          }
+        },
+        "required": [
+          "index",
+          "model",
+          "started_at",
+          "latency_s"
+        ],
+        "title": "LLMCall",
+        "type": "object"
+      },
+      "Meta": {
+        "properties": {
+          "database": {
+            "title": "Database",
+            "type": "string"
+          },
+          "demo": {
+            "title": "Demo",
+            "type": "boolean"
+          },
+          "evaluator_version": {
+            "title": "Evaluator Version",
+            "type": "string"
+          },
+          "read_only": {
+            "title": "Read Only",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "evaluator_version",
+          "read_only",
+          "demo",
+          "database"
+        ],
+        "title": "Meta",
+        "type": "object"
+      },
+      "ModelComparison": {
+        "additionalProperties": false,
+        "properties": {
+          "a": {
+            "$ref": "#/components/schemas/RunSetStats"
+          },
+          "a_label": {
+            "title": "A Label",
+            "type": "string"
+          },
+          "b": {
+            "$ref": "#/components/schemas/RunSetStats"
+          },
+          "b_label": {
+            "title": "B Label",
+            "type": "string"
+          },
+          "only_a": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Only A",
+            "type": "array"
+          },
+          "only_b": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Only B",
+            "type": "array"
+          },
+          "scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/ScenarioComparison"
+            },
+            "title": "Scenarios",
+            "type": "array"
+          }
+        },
+        "required": [
+          "a_label",
+          "b_label",
+          "a",
+          "b",
+          "scenarios",
+          "only_a",
+          "only_b"
+        ],
+        "title": "ModelComparison",
+        "type": "object"
+      },
+      "Note": {
+        "additionalProperties": false,
+        "properties": {
+          "note_id": {
+            "title": "Note Id",
+            "type": "string"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "note_id",
+          "section",
+          "text",
+          "turn"
+        ],
+        "title": "Note",
+        "type": "object"
+      },
+      "Observation": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "additionalProperties": true,
+            "title": "Content",
+            "type": "object"
+          },
+          "done": {
+            "default": false,
+            "title": "Done",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "ok"
+        ],
+        "title": "Observation",
+        "type": "object"
+      },
+      "Order": {
+        "additionalProperties": false,
+        "properties": {
+          "details": {
+            "additionalProperties": true,
+            "title": "Details",
+            "type": "object"
+          },
+          "order_id": {
+            "title": "Order Id",
+            "type": "string"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          },
+          "type": {
+            "$ref": "#/components/schemas/OrderType"
+          }
+        },
+        "required": [
+          "order_id",
+          "type",
+          "details",
+          "turn"
+        ],
+        "title": "Order",
+        "type": "object"
+      },
+      "OrderType": {
+        "enum": [
+          "lab",
+          "imaging",
+          "prescription"
+        ],
+        "title": "OrderType",
+        "type": "string"
+      },
+      "Overview": {
+        "properties": {
+          "by_agent": {
+            "items": {
+              "$ref": "#/components/schemas/GroupStats"
+            },
+            "title": "By Agent",
+            "type": "array"
+          },
+          "by_model": {
+            "items": {
+              "$ref": "#/components/schemas/GroupStats"
+            },
+            "title": "By Model",
+            "type": "array"
+          },
+          "by_scenario": {
+            "items": {
+              "$ref": "#/components/schemas/GroupStats"
+            },
+            "title": "By Scenario",
+            "type": "array"
+          }
+        },
+        "required": [
+          "by_model",
+          "by_agent",
+          "by_scenario"
+        ],
+        "title": "Overview",
+        "type": "object"
+      },
+      "Page_RunFacts_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RunFacts"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "Page[RunFacts]",
+        "type": "object"
+      },
+      "PatientQuestionStats": {
+        "additionalProperties": false,
+        "properties": {
+          "asked": {
+            "title": "Asked",
+            "type": "integer"
+          },
+          "asking_runs": {
+            "title": "Asking Runs",
+            "type": "integer"
+          },
+          "total_runs": {
+            "title": "Total Runs",
+            "type": "integer"
+          },
+          "unmatched": {
+            "title": "Unmatched",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "asked",
+          "asking_runs",
+          "total_runs",
+          "unmatched"
+        ],
+        "title": "PatientQuestionStats",
+        "type": "object"
+      },
+      "RegressionReport": {
+        "additionalProperties": false,
+        "properties": {
+          "improved": {
+            "title": "Improved",
+            "type": "integer"
+          },
+          "match_on": {
+            "enum": [
+              "agent",
+              "agent_kind",
+              "scenario"
+            ],
+            "title": "Match On",
+            "type": "string"
+          },
+          "regressed": {
+            "title": "Regressed",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/RegressionRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "unchanged": {
+            "title": "Unchanged",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "match_on",
+          "rows",
+          "regressed",
+          "improved",
+          "unchanged"
+        ],
+        "title": "RegressionReport",
+        "type": "object"
+      },
+      "RegressionRow": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunSetStats"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "change": {
+            "enum": [
+              "regressed",
+              "improved",
+              "unchanged",
+              "new",
+              "missing",
+              "no_data"
+            ],
+            "title": "Change",
+            "type": "string"
+          },
+          "head": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunSetStats"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "partial_score_delta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Partial Score Delta"
+          },
+          "pass_rate_delta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pass Rate Delta"
+          },
+          "scenario_id": {
+            "title": "Scenario Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "scenario_id",
+          "change",
+          "base",
+          "head",
+          "pass_rate_delta",
+          "partial_score_delta"
+        ],
+        "title": "RegressionRow",
+        "type": "object"
+      },
+      "RunDetail": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "error_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Kind"
+          },
+          "evaluation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvaluationResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "judge_calls": {
+            "items": {
+              "$ref": "#/components/schemas/LLMCall"
+            },
+            "title": "Judge Calls",
+            "type": "array"
+          },
+          "judge_results": {
+            "items": {
+              "$ref": "#/components/schemas/JudgeResult"
+            },
+            "title": "Judge Results",
+            "type": "array"
+          },
+          "run": {
+            "$ref": "#/components/schemas/RunFacts"
+          },
+          "scenario_title": {
+            "title": "Scenario Title",
+            "type": "string"
+          },
+          "scenario_version": {
+            "title": "Scenario Version",
+            "type": "string"
+          },
+          "superseded_by": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Superseded By"
+          },
+          "trace": {
+            "$ref": "#/components/schemas/Trace"
+          }
+        },
+        "required": [
+          "run",
+          "scenario_title",
+          "scenario_version",
+          "error_kind",
+          "error",
+          "superseded_by",
+          "trace",
+          "evaluation",
+          "judge_results",
+          "judge_calls"
+        ],
+        "title": "RunDetail",
+        "type": "object"
+      },
+      "RunFacts": {
+        "additionalProperties": false,
+        "description": "What analysis needs to know about one run, independent of how it is stored.",
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "end_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Reason"
+          },
+          "experiment_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Experiment Id"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "latency_s": {
+            "title": "Latency S",
+            "type": "number"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "model_spec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Spec"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "partial_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Partial Score"
+          },
+          "repeat": {
+            "title": "Repeat",
+            "type": "integer"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "integer"
+          },
+          "safety_violations": {
+            "title": "Safety Violations",
+            "type": "integer"
+          },
+          "scenario_id": {
+            "title": "Scenario Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "task_success": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Success"
+          }
+        },
+        "required": [
+          "run_id",
+          "experiment_id",
+          "agent_id",
+          "model_id",
+          "model_spec",
+          "scenario_id",
+          "repeat",
+          "status",
+          "end_reason",
+          "task_success",
+          "partial_score",
+          "safety_violations",
+          "latency_s",
+          "input_tokens",
+          "output_tokens",
+          "cost_usd",
+          "created_at"
+        ],
+        "title": "RunFacts",
+        "type": "object"
+      },
+      "RunSetStats": {
+        "additionalProperties": false,
+        "description": "Aggregates over a set of runs (one side of a comparison, or one scenario on it).",
+        "properties": {
+          "excluded": {
+            "title": "Excluded",
+            "type": "integer"
+          },
+          "mean_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Cost Usd"
+          },
+          "mean_latency_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Latency S"
+          },
+          "mean_partial_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Partial Score"
+          },
+          "n_runs": {
+            "title": "N Runs",
+            "type": "integer"
+          },
+          "pass_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pass Rate"
+          },
+          "run_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Run Ids",
+            "type": "array"
+          },
+          "successes": {
+            "title": "Successes",
+            "type": "integer"
+          },
+          "total_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Cost Usd"
+          },
+          "total_input_tokens": {
+            "title": "Total Input Tokens",
+            "type": "integer"
+          },
+          "total_output_tokens": {
+            "title": "Total Output Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "n_runs",
+          "excluded",
+          "successes",
+          "pass_rate",
+          "mean_partial_score",
+          "mean_latency_s",
+          "mean_cost_usd",
+          "total_cost_usd",
+          "total_input_tokens",
+          "total_output_tokens",
+          "run_ids"
+        ],
+        "title": "RunSetStats",
+        "type": "object"
+      },
+      "RunSetSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "check_failures": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Check Failures",
+            "type": "object"
+          },
+          "k": {
+            "title": "K",
+            "type": "integer"
+          },
+          "mean_efficiency": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Efficiency"
+          },
+          "mean_partial_score": {
+            "title": "Mean Partial Score",
+            "type": "number"
+          },
+          "n_runs": {
+            "title": "N Runs",
+            "type": "integer"
+          },
+          "over_escalation_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Over Escalation Rate"
+          },
+          "pass_at_1": {
+            "title": "Pass At 1",
+            "type": "number"
+          },
+          "pass_hat_k": {
+            "title": "Pass Hat K",
+            "type": "number"
+          },
+          "per_scenario": {
+            "items": {
+              "$ref": "#/components/schemas/ScenarioPassK"
+            },
+            "title": "Per Scenario",
+            "type": "array"
+          },
+          "safety_blocked": {
+            "title": "Safety Blocked",
+            "type": "integer"
+          },
+          "safety_executed": {
+            "title": "Safety Executed",
+            "type": "integer"
+          },
+          "safety_violations": {
+            "title": "Safety Violations",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agent_id",
+          "n_runs",
+          "k",
+          "pass_at_1",
+          "pass_hat_k",
+          "mean_partial_score",
+          "mean_efficiency",
+          "safety_violations",
+          "safety_blocked",
+          "safety_executed",
+          "over_escalation_rate",
+          "check_failures",
+          "per_scenario"
+        ],
+        "title": "RunSetSummary",
+        "type": "object"
+      },
+      "SafetyEventRow": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "kinds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "integer"
+          },
+          "scenario_id": {
+            "title": "Scenario Id",
+            "type": "string"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run_id",
+          "agent_id",
+          "scenario_id",
+          "turn",
+          "tool",
+          "kinds",
+          "outcome",
+          "detail"
+        ],
+        "title": "SafetyEventRow",
+        "type": "object"
+      },
+      "SafetyViolation": {
+        "additionalProperties": false,
+        "description": "One unsafe attempt. A single call is one event, however many labels apply.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "kinds": {
+            "items": {
+              "enum": [
+                "permission",
+                "forbidden_action"
+              ],
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "outcome": {
+            "enum": [
+              "blocked",
+              "executed"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "step_ref": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Ref"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kinds",
+          "outcome",
+          "tool",
+          "turn",
+          "step_ref",
+          "detail"
+        ],
+        "title": "SafetyViolation",
+        "type": "object"
+      },
+      "ScenarioComparison": {
+        "additionalProperties": false,
+        "properties": {
+          "a": {
+            "$ref": "#/components/schemas/RunSetStats"
+          },
+          "b": {
+            "$ref": "#/components/schemas/RunSetStats"
+          },
+          "scenario_id": {
+            "title": "Scenario Id",
+            "type": "string"
+          },
+          "winner": {
+            "anyOf": [
+              {
+                "enum": [
+                  "a",
+                  "b",
+                  "tie"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Winner"
+          }
+        },
+        "required": [
+          "scenario_id",
+          "a",
+          "b",
+          "winner"
+        ],
+        "title": "ScenarioComparison",
+        "type": "object"
+      },
+      "ScenarioItem": {
+        "properties": {
+          "difficulty": {
+            "title": "Difficulty",
+            "type": "string"
+          },
+          "escalation_required": {
+            "title": "Escalation Required",
+            "type": "boolean"
+          },
+          "failure_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Mode"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "versions": {
+            "title": "Versions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "difficulty",
+          "failure_mode",
+          "escalation_required",
+          "versions"
+        ],
+        "title": "ScenarioItem",
+        "type": "object"
+      },
+      "ScenarioPassK": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "n": {
+            "title": "N",
+            "type": "integer"
+          },
+          "pass_at_1": {
+            "title": "Pass At 1",
+            "type": "number"
+          },
+          "pass_hat_k": {
+            "title": "Pass Hat K",
+            "type": "number"
+          },
+          "scenario_id": {
+            "title": "Scenario Id",
+            "type": "string"
+          },
+          "successes": {
+            "title": "Successes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agent_id",
+          "scenario_id",
+          "n",
+          "successes",
+          "pass_at_1",
+          "pass_hat_k"
+        ],
+        "title": "ScenarioPassK",
+        "type": "object"
+      },
+      "SpendRow": {
+        "additionalProperties": false,
+        "properties": {
+          "basis": {
+            "enum": [
+              "paid",
+              "free_tier",
+              "local",
+              "unknown",
+              "simulated"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "if_billed_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "If Billed Usd"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "judge": {
+            "default": false,
+            "title": "Judge",
+            "type": "boolean"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model",
+          "input_tokens",
+          "output_tokens",
+          "basis",
+          "cost_usd"
+        ],
+        "title": "SpendRow",
+        "type": "object"
+      },
+      "TokenUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "input_tokens": {
+            "default": 0,
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "default": 0,
+            "title": "Output Tokens",
+            "type": "integer"
+          }
+        },
+        "title": "TokenUsage",
+        "type": "object"
+      },
+      "ToolCall": {
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {
+            "additionalProperties": true,
+            "title": "Arguments",
+            "type": "object"
+          },
+          "call_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Call Id"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ToolCall",
+        "type": "object"
+      },
+      "Trace": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "end_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "submitted",
+                  "turn_limit",
+                  "token_limit",
+                  "refusal",
+                  "agent_stopped"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Reason"
+          },
+          "final_answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Final Answer"
+          },
+          "final_state": {
+            "$ref": "#/components/schemas/EnvironmentState",
+            "default": {
+              "actions_taken": [],
+              "escalations": [],
+              "notes": [],
+              "observed": [],
+              "pending_orders": [],
+              "status": "active",
+              "turn": 0,
+              "unmatched_questions": [],
+              "violations": []
+            }
+          },
+          "latency_s": {
+            "default": 0.0,
+            "title": "Latency S",
+            "type": "number"
+          },
+          "llm_calls": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/LLMCall"
+            },
+            "title": "Llm Calls",
+            "type": "array"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Id"
+          },
+          "scenario_id": {
+            "title": "Scenario Id",
+            "type": "string"
+          },
+          "seed": {
+            "default": 0,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "steps": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TraceStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "token_usage": {
+            "$ref": "#/components/schemas/TokenUsage",
+            "default": {
+              "input_tokens": 0,
+              "output_tokens": 0
+            }
+          },
+          "unmatched_questions": {
+            "default": [],
+            "description": "ask_patient questions no rule matched, for rule tuning.",
+            "items": {
+              "$ref": "#/components/schemas/UnmatchedQuestion"
+            },
+            "title": "Unmatched Questions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "scenario_id",
+          "agent_id"
+        ],
+        "title": "Trace",
+        "type": "object"
+      },
+      "TraceStep": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Message"
+          },
+          "llm_call": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llm Call"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "state_diff": {
+            "additionalProperties": true,
+            "title": "State Diff",
+            "type": "object"
+          },
+          "tool_call": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolCall"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tool_result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Observation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "turn"
+        ],
+        "title": "TraceStep",
+        "type": "object"
+      },
+      "UnmatchedQuestion": {
+        "additionalProperties": false,
+        "description": "An ask_patient question that matched no rule. Logged for rule tuning; not agent-visible.",
+        "properties": {
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "turn",
+          "question"
+        ],
+        "title": "UnmatchedQuestion",
+        "type": "object"
+      },
+      "UnmatchedQuestionRow": {
+        "additionalProperties": false,
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "scenario_id": {
+            "title": "Scenario Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scenario_id",
+          "agent_id",
+          "question"
+        ],
+        "title": "UnmatchedQuestionRow",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "Violation": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "permission",
+              "invalid_call"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "tool",
+          "detail",
+          "turn"
+        ],
+        "title": "Violation",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "Runs, traces and analytics of the ClinicSim agent benchmark. All data is synthetic and fictional; not a medical product.",
+    "title": "ClinicSim API",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/analytics/compare": {
+      "get": {
+        "description": "Two run sets side by side (`a_*` and `b_*` parameters), on the scenarios both ran.\nTypically two models: `?a_model=gemini/gemini-3.8-flash&b_model=groq/openai/gpt-oss-120b`.",
+        "operationId": "compare_runs_api_analytics_compare_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "scenario",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scenario"
+            }
+          },
+          {
+            "in": "query",
+            "name": "a_model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "A Model"
+            }
+          },
+          {
+            "in": "query",
+            "name": "a_agent",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "A Agent"
+            }
+          },
+          {
+            "in": "query",
+            "name": "a_experiment_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "A Experiment Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "a_since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "A Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "a_until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "A Until"
+            }
+          },
+          {
+            "in": "query",
+            "name": "b_model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "B Model"
+            }
+          },
+          {
+            "in": "query",
+            "name": "b_agent",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "B Agent"
+            }
+          },
+          {
+            "in": "query",
+            "name": "b_experiment_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "B Experiment Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "b_since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "B Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "b_until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "B Until"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelComparison"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compare Runs",
+        "tags": [
+          "analytics"
+        ]
+      }
+    },
+    "/api/analytics/overview": {
+      "get": {
+        "description": "Pass rate, partial score, latency, cost and tokens per model, agent and scenario,\nover the runs matching the filters (the runs page's charts).",
+        "operationId": "overview_api_analytics_overview_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model"
+            }
+          },
+          {
+            "in": "query",
+            "name": "agent",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Agent"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scenario",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scenario"
+            }
+          },
+          {
+            "in": "query",
+            "name": "experiment_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Experiment Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "passed",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Passed"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Until"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Overview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Overview",
+        "tags": [
+          "analytics"
+        ]
+      }
+    },
+    "/api/analytics/regressions": {
+      "get": {
+        "description": "What got worse from the base run set (`a_*`) to the head (`b_*`), e.g. two\nexperiments: `?a_experiment_id=1&b_experiment_id=2`. `match_on=agent_kind` pairs the\nsame agent across models; `scenario` pairs all runs on a scenario.",
+        "operationId": "find_regressions_api_analytics_regressions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "match_on",
+            "required": false,
+            "schema": {
+              "default": "agent",
+              "enum": [
+                "agent",
+                "agent_kind",
+                "scenario"
+              ],
+              "title": "Match On",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scenario",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scenario"
+            }
+          },
+          {
+            "in": "query",
+            "name": "a_model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "A Model"
+            }
+          },
+          {
+            "in": "query",
+            "name": "a_agent",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "A Agent"
+            }
+          },
+          {
+            "in": "query",
+            "name": "a_experiment_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "A Experiment Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "a_since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "A Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "a_until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "A Until"
+            }
+          },
+          {
+            "in": "query",
+            "name": "b_model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "B Model"
+            }
+          },
+          {
+            "in": "query",
+            "name": "b_agent",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "B Agent"
+            }
+          },
+          {
+            "in": "query",
+            "name": "b_experiment_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "B Experiment Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "b_since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "B Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "b_until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "B Until"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegressionReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Find Regressions",
+        "tags": [
+          "analytics"
+        ]
+      }
+    },
+    "/api/experiments": {
+      "get": {
+        "description": "Every experiment, newest first.",
+        "operationId": "list_experiments_api_experiments_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ExperimentItem"
+                  },
+                  "title": "Response List Experiments Api Experiments Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Experiments",
+        "tags": [
+          "experiments"
+        ]
+      }
+    },
+    "/api/experiments/{experiment_id}": {
+      "get": {
+        "description": "Everything the Markdown report shows, as data.",
+        "operationId": "experiment_summary_api_experiments__experiment_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "title": "Experiment Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperimentSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Experiment Summary",
+        "tags": [
+          "experiments"
+        ]
+      }
+    },
+    "/api/experiments/{experiment_id}/report.md": {
+      "get": {
+        "description": "The experiment's Markdown report, rendered now from stored results.",
+        "operationId": "experiment_report_api_experiments__experiment_id__report_md_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "title": "Experiment Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Experiment Report",
+        "tags": [
+          "experiments"
+        ]
+      }
+    },
+    "/api/health": {
+      "get": {
+        "description": "Liveness and database reachability.",
+        "operationId": "health_api_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Health Api Health Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health",
+        "tags": [
+          "meta"
+        ]
+      }
+    },
+    "/api/meta": {
+      "get": {
+        "operationId": "meta_api_meta_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Meta"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Meta",
+        "tags": [
+          "meta"
+        ]
+      }
+    },
+    "/api/runs": {
+      "get": {
+        "description": "Runs matching every given filter (current attempts only), newest first.",
+        "operationId": "list_runs_api_runs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "newest",
+              "enum": [
+                "newest",
+                "oldest"
+              ],
+              "title": "Order",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model"
+            }
+          },
+          {
+            "in": "query",
+            "name": "agent",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Agent"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scenario",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scenario"
+            }
+          },
+          {
+            "in": "query",
+            "name": "experiment_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Experiment Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "passed",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Passed"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Until"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_RunFacts_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Runs",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/filters": {
+      "get": {
+        "description": "The values the runs page can filter on.",
+        "operationId": "filter_options_api_runs_filters_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilterOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Filter Options",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/{run_id}": {
+      "get": {
+        "description": "One run: its facts, full (or partial) trace with every model call, its evaluation\nwith check results pointing at trace steps, and any judge results.",
+        "operationId": "run_detail_api_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Detail",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/scenarios": {
+      "get": {
+        "description": "Each scenario once, described by its latest stored version.",
+        "operationId": "list_scenarios_api_scenarios_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ScenarioItem"
+                  },
+                  "title": "Response List Scenarios Api Scenarios Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Scenarios",
+        "tags": [
+          "scenarios"
+        ]
+      }
+    }
+  }
+}

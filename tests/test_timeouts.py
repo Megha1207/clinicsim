@@ -56,9 +56,11 @@ class HangingCompletions:
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
         self.release = threading.Event()
+        self.entered = threading.Event()  # set once a request is in flight
 
     def create(self, **kwargs: Any) -> Any:
         self.calls.append(kwargs)
+        self.entered.set()
         self.release.wait()
         raise RuntimeError("released at the end of the test")
 
@@ -268,18 +270,27 @@ def test_cli_prints_call_lines_unless_quiet(
 # --- Ctrl+C ----------------------------------------------------------------------------------
 
 
-def interrupt_after(seconds: float) -> threading.Timer:
-    """Simulate Ctrl+C: raise KeyboardInterrupt in the main thread after `seconds`."""
-    timer = threading.Timer(seconds, _thread.interrupt_main)
-    timer.start()
-    return timer
+def interrupt_when_hung(hanging: HangingCompletions, timeout: float = 30.0) -> threading.Thread:
+    """Simulate Ctrl+C: raise KeyboardInterrupt in the main thread once a request is stuck.
+
+    Waiting for the request (rather than a fixed delay) guarantees the run has started and
+    its Ctrl+C handler is installed, however slow the machine is.
+    """
+
+    def fire() -> None:
+        if hanging.entered.wait(timeout):
+            _thread.interrupt_main()
+
+    thread = threading.Thread(target=fire, daemon=True)
+    thread.start()
+    return thread
 
 
 def test_ctrl_c_saves_the_run_in_progress_as_incomplete(
     session: Session, hanging: HangingCompletions
 ) -> None:
     started = time.monotonic()
-    interrupt_after(0.3)
+    interrupt_when_hung(hanging)
     with pytest.raises(KeyboardInterrupt):
         run_jobs(session, jobs(k=3), run_timeout=None)
     assert time.monotonic() - started < 3  # no wait for the stuck worker thread
@@ -305,7 +316,7 @@ def test_cli_experiment_ctrl_c_marks_it_interrupted(
     tmp_path: Path, hanging: HangingCompletions
 ) -> None:
     db = f"sqlite:///{tmp_path / 'exp.db'}"
-    interrupt_after(0.5)
+    interrupt_when_hung(hanging)
     result = CliRunner().invoke(
         cli.app,
         [

@@ -34,6 +34,8 @@ class LLMResponse:
     # replayed unchanged on the next request when the same provider produced it.
     raw: Any = None
     provider: str | None = None
+    # Set by ObservedChatModel: the call's 1-based number within its run.
+    call_index: int | None = None
 
 
 @dataclass(frozen=True)

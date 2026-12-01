@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from clinicsim.core.trace import TokenUsage
+from clinicsim.core.trace import CostBasis, TokenUsage
 
 CHECKED_ON = "2026-11-03"
 OPENAI_PRICING_URL = "https://developers.openai.com/api/docs/pricing"
@@ -170,3 +170,22 @@ def price_for(spec: str) -> Price | None:
         return LOCAL_PRICE
     info = model_info(spec)
     return info.price if info else None
+
+
+@dataclass(frozen=True)
+class CallCost:
+    basis: CostBasis
+    cost_usd: float | None  # None when the price is unknown
+    if_billed_usd: float | None = None  # free tier only: the paid price of the same tokens
+
+
+def cost_of(spec: str, usage: TokenUsage) -> CallCost:
+    """What `usage` on `spec` costs, as an upper bound (all input priced as uncached)."""
+    price = price_for(spec)
+    if price is None:
+        return CallCost("unknown", None)
+    if price.local:
+        return CallCost("local", 0.0)
+    if price.free_tier:
+        return CallCost("free_tier", 0.0, price.if_billed.cost(usage) if price.if_billed else None)
+    return CallCost("paid", price.cost(usage))

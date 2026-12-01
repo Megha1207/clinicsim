@@ -96,6 +96,32 @@ class TraceStepRow(SQLModel, table=True):
     tool_call_json: str | None = None
     tool_result_json: str | None = None
     state_diff_json: str = "{}"
+    llm_call: int | None = None  # LLMCallRow.index of the call that produced this step
+    started_at: dt.datetime | None = None
+
+
+class LLMCallRow(SQLModel, table=True):
+    """One model call made during a run: the agent's calls, and the judge's (role)."""
+
+    __tablename__ = "llm_calls"
+
+    id: int | None = Field(default=None, primary_key=True)
+    run_id: int = Field(foreign_key="runs.id", index=True)
+    index: int  # 1-based within the run (agent) or within the judge's call
+    role: str = "agent"  # agent | judge
+    model: str  # provider/model-id
+    started_at: dt.datetime
+    latency_s: float
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float | None = None  # upper bound; None when the price is unknown
+    cost_basis: str = "unknown"  # paid | free_tier | local | unknown
+    if_billed_usd: float | None = None  # free tier: the paid price of the same tokens
+    retries: int = 0
+    stop_reason: str | None = None
+    error: str | None = None
+    text: str | None = None
+    tool_calls_json: str = "[]"
 
 
 class EvaluationRow(SQLModel, table=True):

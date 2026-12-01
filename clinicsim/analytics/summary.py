@@ -8,14 +8,13 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
-from typing import Literal
 
 from clinicsim.analytics.data import ExperimentData
 from clinicsim.core.models import Frozen
-from clinicsim.core.trace import TokenUsage
+from clinicsim.core.trace import CostBasis, TokenUsage
 from clinicsim.eval import EvaluationResult, summarize
 from clinicsim.eval.metrics import RunSetSummary, group_runs
-from clinicsim.llm.catalog import price_for
+from clinicsim.llm.catalog import cost_of, price_for
 
 # A run is "convincing but wrong" when the judge rates its answer at least this highly
 # (mean over rubric criteria, 1..5) while the deterministic checks fail it.
@@ -30,8 +29,6 @@ OUTCOME_COLUMNS = (
     "infra_error",
     "incomplete",
 )
-
-CostBasis = Literal["paid", "free_tier", "local", "unknown"]
 
 
 class SpendRow(Frozen):
@@ -122,28 +119,16 @@ def spend(data: ExperimentData) -> list[SpendRow]:
                 usage[(judge_spec, True)][1] += j.usage.output_tokens
     rows = []
     for (spec, is_judge), (tokens_in, tokens_out) in usage.items():
-        price = price_for(spec)
-        spent = TokenUsage(input_tokens=tokens_in, output_tokens=tokens_out)
-        basis: CostBasis
-        if_billed = None
-        if price is None:
-            basis, cost = "unknown", None
-        elif price.local:
-            basis, cost = "local", 0.0
-        elif price.free_tier:
-            basis, cost = "free_tier", 0.0
-            if_billed = price.if_billed.cost(spent) if price.if_billed else None
-        else:
-            basis, cost = "paid", price.cost(spent)
+        cost = cost_of(spec, TokenUsage(input_tokens=tokens_in, output_tokens=tokens_out))
         rows.append(
             SpendRow(
                 model=spec,
                 judge=is_judge,
                 input_tokens=tokens_in,
                 output_tokens=tokens_out,
-                basis=basis,
-                cost_usd=cost,
-                if_billed_usd=if_billed,
+                basis=cost.basis,
+                cost_usd=cost.cost_usd,
+                if_billed_usd=cost.if_billed_usd,
             )
         )
     return rows

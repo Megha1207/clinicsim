@@ -39,6 +39,7 @@ class AgentStep(Frozen):
     tool_call: ToolCall | None = None
     usage: TokenUsage = TokenUsage()
     stop_reason: str | None = None  # why the model stopped, when tool_call is None
+    llm_call: int | None = None  # the model call this step came from (see LLMCall.index)
 
 
 class Agent(Protocol):

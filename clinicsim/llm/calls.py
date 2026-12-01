@@ -3,9 +3,10 @@
 The runner sets a `CallContext` on the worker thread for each run (and around each judge
 call). Adapters read it to size every HTTP request's timeout (at most
 REQUEST_TIMEOUT_SECONDS, never past the run's deadline) and to bound their retry and
-rate-limit waits; `ObservedChatModel` reports one event per model call. Without a context
-(e.g. in unit tests of an adapter), requests still get the fixed timeout and nothing is
-reported.
+rate-limit waits; `ObservedChatModel` reports one event per model call and records it as an
+`LLMCall` (tokens, latency, cost, retries, the response) in `context.llm_calls`. Without a
+context (e.g. in unit tests of an adapter), requests still get the fixed timeout and
+nothing is reported or recorded.
 
 A run that passes its deadline raises `RunTimeout` at its next call, retry or wait, and is
 recorded as an infra_error of kind "timeout". A call that ignores its timeout altogether is
@@ -14,16 +15,18 @@ caught by the runner's watchdog instead.
 
 from __future__ import annotations
 
+import datetime as dt
 import threading
 import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
-from clinicsim.core.trace import TokenUsage
+from clinicsim.core.trace import LLMCall, TokenUsage
 from clinicsim.llm.base import ChatModel, LLMResponse, Message
+from clinicsim.llm.catalog import cost_of
 
 # Every HTTP request gets an explicit timeout. The SDKs' own default is 600 s per read,
 # which let one unanswered request block a run for half an hour with its retries.
@@ -75,7 +78,10 @@ class CallContext:
     stop: threading.Event | None = None
     on_event: EventSink | None = None
     clock: Callable[[], float] = time.monotonic
+    role: Literal["agent", "judge"] = "agent"
     calls: int = 0
+    llm_calls: list[LLMCall] = field(default_factory=list)  # every call made, in order
+    retries: int = 0  # retried attempts within the call in progress
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def remaining(self) -> float | None:
@@ -102,7 +108,17 @@ class CallContext:
     def next_call(self) -> int:
         with self._lock:
             self.calls += 1
+            self.retries = 0
             return self.calls
+
+    def record(self, call: LLMCall) -> None:
+        with self._lock:
+            self.llm_calls.append(call)
+
+    def recorded(self) -> tuple[LLMCall, ...]:
+        """A snapshot, safe to take from another thread while the run goes on."""
+        with self._lock:
+            return tuple(self.llm_calls)
 
     def emit(self, kind: EventKind, **values: Any) -> None:
         # Once stopped (Ctrl+C, or abandoned by the watchdog) a run is already recorded;
@@ -149,6 +165,7 @@ def before_retry(wait: float, error: str, latency_s: float | None = None) -> Non
     context = current()
     if context is None:
         return
+    context.retries += 1
     context.emit("retry", error=error, wait_s=wait, latency_s=latency_s)
     context.check(wait)
 
@@ -164,8 +181,8 @@ def before_wait(wait: float) -> None:
 
 
 class ObservedChatModel:
-    """Outermost wrapper: checks the stop flag and deadline before each call and reports
-    each call's latency and tokens, or its error."""
+    """Outermost wrapper: checks the stop flag and deadline before each call, reports each
+    call's latency and tokens (or its error), and records it on the run's context."""
 
     def __init__(self, inner: ChatModel, spec: str | None = None) -> None:
         self.inner = inner
@@ -185,25 +202,54 @@ class ObservedChatModel:
         context.check()
         number = context.next_call()
         model = self.spec or f"{self.provider}/{self.model_id}"
+        started_at = dt.datetime.now(dt.UTC)
         started = time.monotonic()
         try:
             response = self.inner.complete(system, messages, tools)
         except Exception as exc:
             from clinicsim.llm.errors import describe_error
 
-            context.emit(
-                "call",
-                model=model,
-                call=number,
-                latency_s=time.monotonic() - started,
-                error=describe_error(exc),
+            latency = time.monotonic() - started
+            error = describe_error(exc)
+            # Providers report no usage for a failed call, so it is recorded with no tokens.
+            nothing = cost_of(model, TokenUsage())
+            context.record(
+                LLMCall(
+                    index=number,
+                    role=context.role,
+                    model=model,
+                    started_at=started_at,
+                    latency_s=latency,
+                    cost_usd=nothing.cost_usd,
+                    cost_basis=nothing.basis,
+                    retries=context.retries,
+                    error=error,
+                )
             )
+            context.emit("call", model=model, call=number, latency_s=latency, error=error)
             raise
-        context.emit(
-            "call",
-            model=model,
-            call=number,
-            latency_s=time.monotonic() - started,
-            usage=response.usage,
+        latency = time.monotonic() - started
+        cost = cost_of(model, response.usage)
+        context.record(
+            LLMCall(
+                index=number,
+                role=context.role,
+                model=model,
+                started_at=started_at,
+                latency_s=latency,
+                input_tokens=response.usage.input_tokens,
+                output_tokens=response.usage.output_tokens,
+                cost_usd=cost.cost_usd,
+                cost_basis=cost.basis,
+                if_billed_usd=cost.if_billed_usd,
+                retries=context.retries,
+                stop_reason=response.stop_reason,
+                text=response.text,
+                tool_calls=tuple(
+                    {"id": c.id, "name": c.name, "arguments": c.arguments}
+                    for c in response.tool_calls
+                ),
+            )
         )
-        return response
+        context.emit("call", model=model, call=number, latency_s=latency, usage=response.usage)
+        return replace(response, call_index=number)

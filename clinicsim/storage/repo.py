@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import json
 from collections.abc import Iterable, Sequence
@@ -16,7 +17,7 @@ from sqlmodel import Session, SQLModel, col, create_engine, delete, select
 
 from clinicsim.core.models import Scenario
 from clinicsim.core.state import EnvironmentState, Observation, ToolCall, UnmatchedQuestion
-from clinicsim.core.trace import TokenUsage, Trace, TraceStep
+from clinicsim.core.trace import CostBasis, LLMCall, TokenUsage, Trace, TraceStep
 from clinicsim.eval import EvaluationResult, JudgeResult, evaluate
 from clinicsim.eval.models import EVALUATOR_VERSION
 from clinicsim.llm.errors import clean_error
@@ -25,6 +26,7 @@ from clinicsim.storage.tables import (
     EvaluationRow,
     ExperimentRow,
     JudgeResultRow,
+    LLMCallRow,
     RunRow,
     ScenarioRow,
     TraceStepRow,
@@ -298,8 +300,11 @@ def save_run(
                         step.tool_result.model_dump_json() if step.tool_result else None
                     ),
                     state_diff_json=_dumps(step.state_diff),
+                    llm_call=step.llm_call,
+                    started_at=step.started_at,
                 )
             )
+        _add_llm_calls(session, run.id, trace.llm_calls)
     if supersedes is not None:
         old = get_run(session, supersedes)
         if old.status == "completed":
@@ -334,6 +339,8 @@ def load_trace(session: Session, run_id: int) -> Trace:
                 Observation.model_validate_json(r.tool_result_json) if r.tool_result_json else None
             ),
             state_diff=json.loads(r.state_diff_json),
+            llm_call=r.llm_call,
+            started_at=_utc(r.started_at),
         )
         for r in rows
     )
@@ -351,7 +358,79 @@ def load_trace(session: Session, run_id: int) -> Trace:
         token_usage=TokenUsage(input_tokens=run.input_tokens, output_tokens=run.output_tokens),
         latency_s=run.latency_s,
         end_reason=run.end_reason,
+        llm_calls=tuple(c for c in llm_calls(session, run_id) if c.role == "agent"),
     )
+
+
+def _utc(value: dt.datetime | None) -> dt.datetime | None:
+    """SQLite returns naive datetimes; everything is stored in UTC."""
+    if value is None or value.tzinfo is not None:
+        return value
+    return value.replace(tzinfo=dt.UTC)
+
+
+def _add_llm_calls(session: Session, run_id: int, calls: Iterable[LLMCall]) -> None:
+    for c in calls:
+        session.add(
+            LLMCallRow(
+                run_id=run_id,
+                index=c.index,
+                role=c.role,
+                model=c.model,
+                started_at=c.started_at,
+                latency_s=c.latency_s,
+                input_tokens=c.input_tokens,
+                output_tokens=c.output_tokens,
+                cost_usd=c.cost_usd,
+                cost_basis=c.cost_basis,
+                if_billed_usd=c.if_billed_usd,
+                retries=c.retries,
+                stop_reason=c.stop_reason,
+                error=c.error,
+                text=c.text,
+                tool_calls_json=_dumps(list(c.tool_calls)),
+            )
+        )
+
+
+def save_llm_calls(session: Session, run_id: int, calls: Iterable[LLMCall]) -> None:
+    """Store model calls made for a run after it was saved (e.g. the judge's)."""
+    _add_llm_calls(session, run_id, calls)
+    session.commit()
+
+
+def llm_calls(session: Session, run_id: int) -> list[LLMCall]:
+    """Every model call stored for the run: the agent's in order, then the judge's."""
+    rows = session.exec(
+        select(LLMCallRow)
+        .where(LLMCallRow.run_id == run_id)
+        .order_by(col(LLMCallRow.role), col(LLMCallRow.index))
+    ).all()
+    return [
+        LLMCall(
+            index=r.index,
+            role="judge" if r.role == "judge" else "agent",
+            model=r.model,
+            started_at=_utc(r.started_at) or r.started_at,
+            latency_s=r.latency_s,
+            input_tokens=r.input_tokens,
+            output_tokens=r.output_tokens,
+            cost_usd=r.cost_usd,
+            cost_basis=_basis(r.cost_basis),
+            if_billed_usd=r.if_billed_usd,
+            retries=r.retries,
+            stop_reason=r.stop_reason,
+            error=r.error,
+            text=r.text,
+            tool_calls=tuple(json.loads(r.tool_calls_json)),
+        )
+        for r in rows
+    ]
+
+
+def _basis(value: str) -> CostBasis:
+    bases: tuple[CostBasis, ...] = ("paid", "free_tier", "local", "unknown")
+    return next((b for b in bases if b == value), "unknown")
 
 
 def list_runs(

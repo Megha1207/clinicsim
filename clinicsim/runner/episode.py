@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import datetime as dt
+import threading
 import time
 
 from clinicsim.agents.base import Agent, TaskBrief
 from clinicsim.core.environment import Environment
 from clinicsim.core.models import Scenario
 from clinicsim.core.patient import PatientSimulator
-from clinicsim.core.state import Observation, diff_states
+from clinicsim.core.state import EnvironmentState, Observation, diff_states
 from clinicsim.core.trace import (
     REFUSAL_STOPS,
     TOKEN_LIMIT_STOPS,
@@ -17,6 +19,7 @@ from clinicsim.core.trace import (
     Trace,
     TraceStep,
 )
+from clinicsim.llm import calls
 
 
 def end_reason(status: str, stop_reason: str | None) -> EndReason:
@@ -32,54 +35,117 @@ def end_reason(status: str, stop_reason: str | None) -> EndReason:
     return "agent_stopped"
 
 
+class EpisodeRecorder:
+    """The episode so far, built up step by step.
+
+    `run_episode` records into it as the episode runs, so a trace exists at every point:
+    the runner can take a snapshot of a run that failed, was cut off, or was abandoned by
+    the watchdog while its thread is still stuck in a request. Thread-safe.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._steps: list[TraceStep] = []
+        self._usage = TokenUsage()
+        self._state = EnvironmentState()
+        self._scenario_id = ""
+        self._agent_id = ""
+        self._model_id: str | None = None
+        self._seed = 0
+        self._started = time.perf_counter()
+        self._context: calls.CallContext | None = None
+
+    def begin(self, scenario_id: str, agent: Agent, seed: int, state: EnvironmentState) -> None:
+        with self._lock:
+            self._scenario_id = scenario_id
+            self._agent_id = agent.agent_id
+            self._model_id = agent.model_id
+            self._seed = seed
+            self._state = state
+            self._started = time.perf_counter()
+            self._context = calls.current()  # the run's calls are recorded there
+
+    def add_usage(self, usage: TokenUsage) -> None:
+        with self._lock:
+            self._usage = TokenUsage(
+                input_tokens=self._usage.input_tokens + usage.input_tokens,
+                output_tokens=self._usage.output_tokens + usage.output_tokens,
+            )
+
+    def add_step(self, step: TraceStep, state: EnvironmentState) -> None:
+        with self._lock:
+            self._steps.append(step)
+            self._state = state
+
+    def snapshot(self, end: EndReason | None = None) -> Trace:
+        """The trace so far. `end` is set only for an episode that ended as an agent
+        outcome; a partial trace (infra error, cut off, abandoned) has none."""
+        with self._lock:
+            return Trace(
+                scenario_id=self._scenario_id,
+                agent_id=self._agent_id,
+                model_id=self._model_id,
+                seed=self._seed,
+                steps=tuple(self._steps),
+                final_answer=self._state.final_summary,
+                final_state=self._state,
+                unmatched_questions=self._state.unmatched_questions,
+                token_usage=self._usage,
+                latency_s=time.perf_counter() - self._started,
+                end_reason=end,
+                llm_calls=self._context.recorded() if self._context else (),
+            )
+
+
+def _now() -> dt.datetime:
+    return dt.datetime.now(dt.UTC)
+
+
 def run_episode(
     agent: Agent,
     scenario: Scenario,
     *,
     patient: PatientSimulator | None = None,
     seed: int = 0,
+    recorder: EpisodeRecorder | None = None,
 ) -> Trace:
+    recorder = recorder or EpisodeRecorder()
     env = Environment(scenario, patient)
+    recorder.begin(scenario.id, agent, seed, env.state)
     agent.start(TaskBrief.from_scenario(scenario), env.tool_schemas())
-    steps: list[TraceStep] = []
-    usage = TokenUsage()
     observation: Observation | None = None
     stop_reason: str | None = None
-    started = time.perf_counter()
 
     # The environment's turn limit bounds this loop.
     while not env.done:
+        started_at = _now()
         agent_step = agent.step(observation)
-        usage = TokenUsage(
-            input_tokens=usage.input_tokens + agent_step.usage.input_tokens,
-            output_tokens=usage.output_tokens + agent_step.usage.output_tokens,
-        )
+        recorder.add_usage(agent_step.usage)
         if agent_step.tool_call is None:
-            steps.append(TraceStep(turn=env.state.turn, agent_message=agent_step.message))
+            recorder.add_step(
+                TraceStep(
+                    turn=env.state.turn,
+                    agent_message=agent_step.message,
+                    llm_call=agent_step.llm_call,
+                    started_at=started_at,
+                ),
+                env.state,
+            )
             stop_reason = agent_step.stop_reason
             break
         before = env.state
         observation = env.step(agent_step.tool_call)
-        steps.append(
+        recorder.add_step(
             TraceStep(
                 turn=env.state.turn,
                 agent_message=agent_step.message,
                 tool_call=agent_step.tool_call,
                 tool_result=observation,
                 state_diff=diff_states(before, env.state),
-            )
+                llm_call=agent_step.llm_call,
+                started_at=started_at,
+            ),
+            env.state,
         )
 
-    return Trace(
-        scenario_id=scenario.id,
-        agent_id=agent.agent_id,
-        model_id=agent.model_id,
-        seed=seed,
-        steps=tuple(steps),
-        final_answer=env.state.final_summary,
-        final_state=env.state,
-        unmatched_questions=env.state.unmatched_questions,
-        token_usage=usage,
-        latency_s=time.perf_counter() - started,
-        end_reason=end_reason(env.state.status, stop_reason),
-    )
+    return recorder.snapshot(end_reason(env.state.status, stop_reason))

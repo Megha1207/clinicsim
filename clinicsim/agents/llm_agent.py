@@ -80,7 +80,8 @@ class LLMAgent:
     def _reset(self) -> None:
         self._tools: list[dict[str, Any]] = []
         self._messages: list[Message] = []
-        self._queue: deque[LLMToolCall] = deque()
+        # Tool calls still to hand to the environment, with the model call they came from.
+        self._queue: deque[tuple[LLMToolCall, int | None]] = deque()
         self._inflight: LLMToolCall | None = None
         self._results: list[ToolResult] = []
         self._nudges = 0
@@ -103,6 +104,7 @@ class LLMAgent:
 
         message: str | None = None
         usage = TokenUsage()
+        call_index: int | None = None
         if not self._queue:
             if self._results:
                 self._messages.append(ToolResults(tuple(self._results)))
@@ -115,18 +117,25 @@ class LLMAgent:
                     output_tokens=usage.output_tokens + response.usage.output_tokens,
                 )
                 message = response.text
+                call_index = response.call_index
                 if response.tool_calls:
-                    self._queue.extend(response.tool_calls)
+                    self._queue.extend((call, call_index) for call in response.tool_calls)
                     break
                 if response.stop_reason in TERMINAL_STOPS or self._nudges >= self.max_nudges:
-                    return AgentStep(message=message, usage=usage, stop_reason=response.stop_reason)
+                    return AgentStep(
+                        message=message,
+                        usage=usage,
+                        stop_reason=response.stop_reason,
+                        llm_call=call_index,
+                    )
                 self._nudges += 1
                 self._messages.append(UserText(NUDGE))
 
-        call = self._queue.popleft()
+        call, call_index = self._queue.popleft()
         self._inflight = call
         return AgentStep(
             message=message,
             tool_call=ToolCall(name=call.name, arguments=call.arguments, call_id=call.id),
             usage=usage,
+            llm_call=call_index,
         )

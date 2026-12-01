@@ -91,8 +91,13 @@ def test_parallel_and_serial_runs_store_the_same_traces(session: Session) -> Non
     def key(s: Any) -> tuple[str, str]:
         return (s.outcome.agent_id, s.outcome.job.bundle.scenario.id)
 
-    serial_traces = {key(s): load_trace(session, s.run_id).steps for s in serial}
-    parallel_traces = {key(s): load_trace(session, s.run_id).steps for s in parallel}
+    def content(run_id: int) -> list[dict[str, Any]]:
+        # Everything but the wall-clock time each step started.
+        steps = load_trace(session, run_id).steps
+        return [step.model_dump(exclude={"started_at"}) for step in steps]
+
+    serial_traces = {key(s): content(s.run_id) for s in serial}
+    parallel_traces = {key(s): content(s.run_id) for s in parallel}
     assert serial_traces == parallel_traces
 
 

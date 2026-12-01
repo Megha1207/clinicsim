@@ -35,6 +35,7 @@ from clinicsim.storage import (
     list_runs,
     load_trace,
     save_judge_result,
+    save_llm_calls,
     save_run,
     scenario_version,
 )
@@ -465,6 +466,7 @@ def _store(
             limit_s=run_timeout,
             stop=stop,
             on_event=on_event,
+            role="judge",
         )
         try:
             with call_context(context):
@@ -474,4 +476,6 @@ def _store(
             raise
         except Exception as exc:  # JudgeError or a provider error: the judge is optional
             judge_error = describe_error(exc)
+        finally:
+            save_llm_calls(session, run_id, context.recorded())  # failed calls included
     return StoredRun(run_id, outcome, evaluation, judge_error)

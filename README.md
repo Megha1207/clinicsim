@@ -7,7 +7,31 @@ clinical workflows correctly, not just whether they produce a convincing final a
 > ClinicSim is an engineering and research project. It is not a medical product and must not
 > be used for clinical decision-making.
 
-(Full README is written in phase 6.)
+The full README (problem statement, architecture diagram, screenshots, design decisions and
+benchmark results) is written in phase D. The roadmap:
+
+| Phase | Scope | Status |
+|---|---|---|
+| 1-4 | Environment, scenarios, evaluator, LLM agents, runner, storage, CLI, Markdown report | done |
+| A | Observability: per-call telemetry, partial traces, Alembic, HTTP API, React dashboard, seed data | done |
+| Demo | Read-only demo deploy of the seeded dashboard | next |
+| B | RAG over openFDA drug labels on Endee, a retrieval tool, retrieval metrics | planned |
+| C | Endee from a fork as a container, GitHub Actions CI | planned |
+| D | README, screenshots, design decisions, sample benchmark results | planned |
+
+## Dashboard
+
+```bash
+uv run clinicsim seed --db sqlite:///demo.db       # demo data, no API calls
+uv run clinicsim serve --db sqlite:///demo.db      # API on :8000
+cd web && nvm use && npm install && npm run dev    # dashboard on :5173
+```
+
+Pages: **Runs** (filters, charts of pass rate, latency and cost by model), a **trace viewer**
+for each run (every model call with the tool calls it produced, latency, tokens, cost,
+retries and errors; failed checks link to the steps they cite; partial traces of failed
+runs), **Compare** (two models on the scenarios both ran), **Regressions** (what got worse
+between two experiments) and **Experiments**. See `web/README.md`.
 
 ## Architecture (in progress)
 

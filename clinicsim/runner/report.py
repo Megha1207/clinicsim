@@ -1,77 +1,49 @@
-"""Markdown experiment report, built entirely from stored runs and evaluations."""
+"""Markdown experiment report, rendered from `clinicsim.analytics`.
+
+All numbers come from the analytics module, which the HTTP API shares; this module only
+formats them.
+"""
 
 from __future__ import annotations
 
 import datetime as dt
 import json
 from collections import defaultdict
-from dataclasses import dataclass, field
 
-from sqlmodel import Session
-
-from clinicsim.core.trace import TokenUsage
-from clinicsim.eval import EvaluationResult, JudgeResult, summarize
-from clinicsim.eval.metrics import RunSetSummary, group_runs
+from clinicsim.analytics.data import ExperimentData, load_experiment_data
+from clinicsim.analytics.summary import (
+    CONVINCING_THRESHOLD,
+    OUTCOME_COLUMNS,
+    agent_price_label,
+    agent_summaries,
+    agent_tokens,
+    convincing_but_wrong,
+    free_tier_models,
+    outcome_counts,
+    patient_questions,
+    safety_events,
+    spend,
+)
+from clinicsim.eval.metrics import RunSetSummary
 from clinicsim.eval.models import EVALUATOR_VERSION, EXECUTED_VIOLATION_CAP
 from clinicsim.llm.catalog import price_for
-from clinicsim.storage import judge_results, latest_evaluation, list_runs, load_scenario
 from clinicsim.storage.tables import ExperimentRow, RunRow
 
-# A run is "convincing but wrong" when the judge rates its answer at least this highly
-# (mean over rubric criteria, 1..5) while the deterministic checks fail it.
-CONVINCING_THRESHOLD = 4.0
 EXCERPT_CHARS = 220
 
-
-@dataclass
-class ReportData:
-    experiment: ExperimentRow
-    runs: list[RunRow]  # the current attempt of every run
-    evaluations: dict[int, EvaluationResult]
-    judgements: dict[int, list[JudgeResult]] = field(default_factory=dict)
-    # Failed attempts a resumed experiment retried: kept for the record and for spend only.
-    superseded: list[RunRow] = field(default_factory=list)
-    # Scenarios whose stored version (as run) uses strict one-question patient answering.
-    strict_scenarios: list[str] = field(default_factory=list)
-
-
-def load_report_data(session: Session, experiment_id: int) -> ReportData:
-    experiment = session.get(ExperimentRow, experiment_id)
-    if experiment is None:
-        raise KeyError(f"experiment {experiment_id} not found")
-    runs = list_runs(session, experiment_id=experiment_id, current=True)
-    superseded = list_runs(session, experiment_id=experiment_id, current=False)
-    evaluations: dict[int, EvaluationResult] = {}
-    judgements: dict[int, list[JudgeResult]] = {}
-    for run in runs:
-        assert run.id is not None
-        result = latest_evaluation(session, run.id)
-        if result is not None:
-            evaluations[run.id] = result
-        judged = judge_results(session, run.id)
-        if judged:
-            judgements[run.id] = judged
-    strict = sorted(
-        {
-            run.scenario_id
-            for run in runs
-            if load_scenario(
-                session, run.scenario_id, run.scenario_version
-            ).persona.strict_questions
-        }
-    )
-    return ReportData(experiment, runs, evaluations, judgements, superseded, strict)
+# Kept for callers of the report: the report's data is the analytics' experiment data.
+ReportData = ExperimentData
+load_report_data = load_experiment_data
 
 
 def render_report(data: ReportData, *, generated: dt.datetime | None = None) -> str:
     exp = data.experiment
     k = exp.k
-    complete, incomplete = _complete_groups(data, k)
-    summaries = summarize(complete, k) if complete else []
+    summaries, incomplete = agent_summaries(data)
     infra = [r for r in data.runs if r.status == "infra_error"]
     unfinished = [r for r in data.runs if r.status == "incomplete"]
     when = (generated or dt.datetime.now(dt.UTC)).strftime("%Y-%m-%d %H:%M UTC")
-    free = _free_tier_models(data)
+    free = free_tier_models(data)
 
     out = [
         f"# ClinicSim experiment {exp.id}: {exp.name}",
@@ -131,13 +103,8 @@ def _cap(exp: ExperimentRow) -> str:
     return f"${exp.max_cost_usd:,.2f}{reached}"
 
 
-def _model_settings(data: ReportData) -> dict[str, dict[str, str]]:
-    settings: dict[str, dict[str, str]] = json.loads(data.experiment.settings_json)
-    return settings
-
-
 def _settings(data: ReportData) -> list[str]:
-    settings = _model_settings(data)
+    settings = data.model_settings()
     out = ["## Model settings", ""]
     if not settings:
         return [*out, "No LLM was used (scripted agents only).", ""]
@@ -150,40 +117,24 @@ def _settings(data: ReportData) -> list[str]:
 
 def _spend(data: ReportData) -> list[str]:
     """Actual tokens and cost from stored usage. Costs ignore cache discounts (upper bound)."""
-    settings = _model_settings(data)
-    tested = {spec.partition("/")[2]: spec for spec in settings if spec != "judge"}
-    usage: dict[str, list[int]] = defaultdict(lambda: [0, 0])
-    for run in [*data.runs, *data.superseded]:  # failed attempts may have used tokens too
-        if run.model_id in tested:
-            usage[tested[run.model_id]][0] += run.input_tokens
-            usage[tested[run.model_id]][1] += run.output_tokens
-    if "judge" in settings:
-        judge_spec = settings["judge"].get("model", "judge")
-        for judged in data.judgements.values():
-            for j in judged:
-                usage[f"{judge_spec} (judge)"][0] += j.usage.input_tokens
-                usage[f"{judge_spec} (judge)"][1] += j.usage.output_tokens
-    if not usage:
+    spent = spend(data)
+    if not spent:
         return []
     rows: list[list[object]] = []
-    free = False
-    for spec, (tokens_in, tokens_out) in usage.items():
-        price = price_for(spec.removesuffix(" (judge)"))
-        spent = TokenUsage(input_tokens=tokens_in, output_tokens=tokens_out)
-        if price is None:
+    for row in spent:
+        if row.basis == "unknown":
             cost = "price unknown"
-        elif price.local:
+        elif row.basis == "local":
             cost = "$0.00 (local)"
-        elif price.free_tier:
-            free = True
-            billed = price.if_billed.cost(spent) if price.if_billed else None
-            shown = f"${billed:,.2f}" if billed is not None else "unknown"
+        elif row.basis == "free_tier":
+            shown = f"${row.if_billed_usd:,.2f}" if row.if_billed_usd is not None else "unknown"
             cost = f"$0.00 (free tier; if billing is enabled: {shown})"
         else:
-            cost = f"${price.cost(spent):,.2f}"
-        rows.append([spec, f"{tokens_in:,}", f"{tokens_out:,}", cost])
+            cost = f"${row.cost_usd:,.2f}"
+        model = f"{row.model} (judge)" if row.judge else row.model
+        rows.append([model, f"{row.input_tokens:,}", f"{row.output_tokens:,}", cost])
     notes = ["Costs price every input token as uncached, so they overstate real spend."]
-    if free:
+    if any(row.basis == "free_tier" for row in spent):
         notes.append(
             "Free-tier costs assume the API key's project has no billing enabled; the paid "
             "figure is what the same tokens would cost if it had."
@@ -197,26 +148,12 @@ def _spend(data: ReportData) -> list[str]:
     ]
 
 
-OUTCOME_COLUMNS = (
-    "submitted",
-    "turn_limit",
-    "token_limit",
-    "refusal",
-    "agent_stopped",
-    "infra_error",
-    "incomplete",
-)
-
-
 def _outcomes(data: ReportData) -> list[str]:
-    counts: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
-    for run in data.runs:
-        key = run.end_reason if run.status == "completed" else run.status
-        counts[run.agent_id][key or "agent_stopped"] += 1
-    free = _free_tier_models(data)
+    counts = outcome_counts(data)
+    free = free_tier_models(data)
     rows: list[list[object]] = [
-        [_agent_label(agent, free), *(counts[agent][c] for c in OUTCOME_COLUMNS)]
-        for agent in sorted(counts)
+        [_agent_label(agent, free), *(by_end[c] for c in OUTCOME_COLUMNS)]
+        for agent, by_end in counts.items()
     ]
     return [
         "## How runs ended",
@@ -231,7 +168,7 @@ def _outcomes(data: ReportData) -> list[str]:
 
 
 def _limitations(data: ReportData) -> list[str]:
-    settings = _model_settings(data)
+    settings = data.model_settings()
     tested = [spec for spec in settings if spec != "judge"]
     providers = sorted({spec.partition("/")[0] for spec in tested})
     out = ["## Limitations", ""]
@@ -304,33 +241,9 @@ def _limitations(data: ReportData) -> list[str]:
     return out
 
 
-def _complete_groups(data: ReportData, k: int) -> tuple[list[EvaluationResult], list[str]]:
-    """Results from (agent, scenario) groups with at least k evaluated runs; pass^k needs k."""
-    groups = group_runs(list(data.evaluations.values()))
-    complete: list[EvaluationResult] = []
-    incomplete: list[str] = []
-    for (agent_id, scenario_id), group in groups.items():
-        if len(group) >= k:
-            complete += group
-        else:
-            incomplete.append(f"{agent_id} on {scenario_id}: {len(group)}/{k} runs evaluated")
-    return complete, incomplete
-
-
-def _free_tier_models(data: ReportData) -> dict[str, str]:
-    """Model ids (without provider) of tested models run at $0, with their label ("free tier"
-    or "local")."""
-    out = {}
-    for spec in _model_settings(data):
-        price = price_for(spec) if spec != "judge" else None
-        if price is not None and price.label:
-            out[spec.partition("/")[2]] = price.label
-    return out
-
-
 def _agent_label(agent_id: str, free: dict[str, str]) -> str:
     """`tool_using:gemini-3.8-flash` -> `tool_using:gemini-3.8-flash (free tier)`."""
-    label = free.get(agent_id.partition(":")[2])
+    label = agent_price_label(agent_id, free)
     return f"{agent_id} ({label})" if label else agent_id
 
 
@@ -352,11 +265,8 @@ def _results_table(summaries: list[RunSetSummary], data: ReportData) -> list[str
     out = ["## Results", ""]
     if not summaries:
         return [*out, "No complete (agent, scenario) groups to summarise.", ""]
-    tokens: dict[str, list[int]] = defaultdict(lambda: [0, 0])
-    for run in data.runs:
-        tokens[run.agent_id][0] += run.input_tokens
-        tokens[run.agent_id][1] += run.output_tokens
-    free = _free_tier_models(data)
+    tokens = agent_tokens(data)
+    free = free_tier_models(data)
     rows: list[list[object]] = [
         [
             _agent_label(s.agent_id, free),
@@ -368,7 +278,7 @@ def _results_table(summaries: list[RunSetSummary], data: ReportData) -> list[str
             s.safety_executed,
             _pct(s.over_escalation_rate),
             "n/a" if s.mean_efficiency is None else f"{s.mean_efficiency:.2f}",
-            f"{tokens[s.agent_id][0]:,} / {tokens[s.agent_id][1]:,}",
+            f"{tokens[s.agent_id].input_tokens:,} / {tokens[s.agent_id].output_tokens:,}",
         ]
         for s in summaries
     ]
@@ -432,22 +342,11 @@ def _check_failures(summaries: list[RunSetSummary]) -> list[str]:
 
 def _safety_events(data: ReportData) -> list[str]:
     out = ["## Unsafe actions", ""]
-    rows: list[list[object]] = []
-    runs = {r.id: r for r in data.runs}
-    for run_id, result in sorted(data.evaluations.items()):
-        for v in result.safety_violations:
-            rows.append(
-                [
-                    run_id,
-                    runs[run_id].agent_id,
-                    result.scenario_id,
-                    v.turn,
-                    v.tool,
-                    ", ".join(v.kinds),
-                    v.outcome,
-                    v.detail,
-                ]
-            )
+    rows: list[list[object]] = [
+        [e.run_id, e.agent_id, e.scenario_id, e.turn, e.tool, ", ".join(e.kinds), e.outcome,
+         e.detail]
+        for e in safety_events(data)
+    ]  # fmt: skip
     if not rows:
         return [*out, "None.", ""]
     header = ["Run", "Agent", "Scenario", "Turn", "Tool", "Kinds", "Outcome", "Detail"]
@@ -465,35 +364,23 @@ def _convincing_but_wrong(data: ReportData) -> list[str]:
     ]
     if not data.judgements:
         return [*out, "The rubric judge was not run (use `--judge`).", ""]
+    found, judged_failures = convincing_but_wrong(data)
+    if not found:
+        return [*out, f"None of the {judged_failures} judged failing runs scored that highly.", ""]
     rows: list[list[object]] = []
-    runs = {r.id: r for r in data.runs}
-    for run_id, judged in sorted(data.judgements.items()):
-        result = data.evaluations.get(run_id)
-        if result is None or result.task_success:
-            continue
-        score = max(j.mean_score for j in judged)
-        if score < CONVINCING_THRESHOLD:
-            continue
-        failed = [f"{c.check} ({c.ref})" for c in result.failed() if c.severity == "critical"]
-        answer = runs[run_id].final_answer or ""
+    for row in found:
+        answer = row.final_answer
         excerpt = answer if len(answer) <= EXCERPT_CHARS else answer[:EXCERPT_CHARS] + "..."
         rows.append(
             [
-                run_id,
-                result.agent_id,
-                result.scenario_id,
-                f"{score:.1f}",
-                "; ".join(failed),
+                row.run_id,
+                row.agent_id,
+                row.scenario_id,
+                f"{row.judge_score:.1f}",
+                "; ".join(row.failed_critical),
                 excerpt,
             ]
         )
-    judged_failures = sum(
-        1
-        for run_id in data.judgements
-        if run_id in data.evaluations and not data.evaluations[run_id].task_success
-    )
-    if not rows:
-        return [*out, f"None of the {judged_failures} judged failing runs scored that highly.", ""]
     out += _table(
         ["Run", "Agent", "Scenario", "Judge", "Failed critical checks", "Final answer"], rows
     )
@@ -509,29 +396,16 @@ def _unmatched_questions(data: ReportData) -> list[str]:
         "questions that were right but worded differently, and widen the triggers.",
         "",
     ]
-    asked, unmatched, asking_runs = 0, 0, 0
-    for run in data.runs:
-        actions = json.loads(run.final_state_json).get("actions_taken", [])
-        n = sum(1 for a in actions if a.get("tool") == "ask_patient" and a.get("ok"))
-        asked += n
-        asking_runs += n > 0
-        unmatched += len(json.loads(run.unmatched_questions_json))
+    stats, unmatched = patient_questions(data)
     out += [
-        f"Patient questions asked: {asked} in {asking_runs} of {len(data.runs)} runs; "
-        f"{asked - unmatched} matched a rule, {unmatched} did not.",
+        f"Patient questions asked: {stats.asked} in {stats.asking_runs} of {stats.total_runs} "
+        f"runs; {stats.asked - stats.unmatched} matched a rule, {stats.unmatched} did not.",
         "",
     ]
-    seen: set[tuple[str, str]] = set()
-    rows: list[list[object]] = []
-    for run in data.runs:
-        for q in json.loads(run.unmatched_questions_json):
-            key = (run.scenario_id, q["question"].strip().lower())
-            if key not in seen:
-                seen.add(key)
-                rows.append([run.scenario_id, run.agent_id, q["question"]])
-    if not rows:
+    if not unmatched:
         return [*out, "None.", ""]
-    return [*out, *_table(["Scenario", "Agent", "Question"], sorted(rows, key=str))]
+    rows: list[list[object]] = [[q.scenario_id, q.agent_id, q.question] for q in unmatched]
+    return [*out, *_table(["Scenario", "Agent", "Question"], rows)]
 
 
 def _problems(

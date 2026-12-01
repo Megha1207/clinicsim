@@ -330,3 +330,20 @@ docs at `/docs`). It serves what is stored; it never starts a run or calls a mod
 Both the API and the Markdown report are built from `clinicsim/analytics/`, so they always
 agree. Environment: `CLINICSIM_READ_ONLY=1` and `CLINICSIM_DEMO=1` are shown by the
 dashboard; `CLINICSIM_CORS_ORIGINS` (default: the Vite dev server) lists browser origins.
+
+## Demo data
+
+`uv run clinicsim seed --db sqlite:///demo.db` fills an empty database for the dashboard
+without calling any model (about 20 s):
+
+- **Real runs** (experiments named `[real] ...`): 43 runs of gemini-3.5-flash-lite on the
+  free tier, exported from actual experiments with `clinicsim export-seed` into
+  `data/seed/real-runs.json.gz` and re-evaluated with the current checks on import. They
+  predate per-call telemetry, so their traces have steps but no model-call rows.
+- **Simulated runs** (experiments named `[demo] ...`, models `demo/atlas-large` and
+  `demo/swift-mini`): a `DemoChatModel` replays each scenario's perfect or trap script,
+  sometimes cut short or timing out, through the real agents, environment and evaluator.
+  Only the model is simulated: its latency, token counts and prices are made up, and costs
+  are labelled `simulated`. Two experiments, "baseline" and "prompt v2", differ only where
+  v2 changes a model's odds on a scenario, so the regression view shows those changes and
+  not sampling noise. Seeding is deterministic.

@@ -31,7 +31,7 @@ class Meta(BaseModel):
     version: str
     evaluator_version: str
     read_only: bool
-    demo: bool  # the database holds seeded demo data (see `clinicsim seed`)
+    demo: bool  # CLINICSIM_DEMO is set, or the database holds simulated demo experiments
     database: str  # "sqlite" or "postgresql": never the URL, which may hold credentials
 
 

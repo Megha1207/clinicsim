@@ -41,6 +41,7 @@ class Price:
     free_tier: bool = False
     if_billed: Price | None = None  # free-tier entries only: the paid price
     local: bool = False  # a local model: $0, no API bill
+    simulated: bool = False  # a demo/... model in seed data: a made-up price, never billed
 
     def cost(self, usage: TokenUsage) -> float:
         """Upper bound: every input token is priced as uncached."""
@@ -56,12 +57,16 @@ class Price:
         """How a $0 price is shown next to costs and agent names: "free tier" or "local"."""
         if self.free_tier:
             return "free tier"
+        if self.simulated:
+            return "simulated"
         return "local" if self.local else None
 
     def describe(self) -> str:
         """Per 1M tokens, for the report header."""
         if self.local:
             return "local ($0; runs on this machine, no API cost)"
+        if self.simulated:
+            return f"simulated ({self.rates()}; demo data, no API was called)"
         if not self.free_tier:
             return self.rates()
         billed = f"; if billing is enabled: {self.if_billed.rates()}" if self.if_billed else ""
@@ -144,12 +149,35 @@ GROQ_MODELS: dict[str, ModelInfo] = {
     ),
 }
 
+# Synthetic models used only by `clinicsim seed` (clinicsim/demo/): no API exists behind
+# them, and their prices are made up so the dashboard's cost charts have something to show.
+DEMO_MODELS: dict[str, ModelInfo] = {
+    "atlas-large": ModelInfo(
+        price=Price(2.00, None, 8.00, simulated=True),
+        reasoning_efforts=(),
+        default_effort=None,
+        source="simulated (clinicsim/demo)",
+    ),
+    "swift-mini": ModelInfo(
+        price=Price(0.20, None, 0.80, simulated=True),
+        reasoning_efforts=(),
+        default_effort=None,
+        source="simulated (clinicsim/demo)",
+    ),
+}
+
 CATALOGS: dict[str, dict[str, ModelInfo]] = {
     "openai": OPENAI_MODELS,
     "gemini": GEMINI_MODELS,
     "groq": GROQ_MODELS,
+    "demo": DEMO_MODELS,
 }
-PRICES_CHECKED_ON = {"openai": CHECKED_ON, "gemini": GEMINI_CHECKED_ON, "groq": GROQ_CHECKED_ON}
+PRICES_CHECKED_ON = {
+    "openai": CHECKED_ON,
+    "gemini": GEMINI_CHECKED_ON,
+    "groq": GROQ_CHECKED_ON,
+    "demo": "never: simulated",
+}
 
 
 def split_spec(spec: str) -> tuple[str, str]:
@@ -186,6 +214,8 @@ def cost_of(spec: str, usage: TokenUsage) -> CallCost:
         return CallCost("unknown", None)
     if price.local:
         return CallCost("local", 0.0)
+    if price.simulated:
+        return CallCost("simulated", price.cost(usage))
     if price.free_tier:
         return CallCost("free_tier", 0.0, price.if_billed.cost(usage) if price.if_billed else None)
     return CallCost("paid", price.cost(usage))

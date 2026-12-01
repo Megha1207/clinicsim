@@ -128,6 +128,8 @@ def _spend(data: ReportData) -> list[str]:
             cost = "price unknown"
         elif row.basis == "local":
             cost = "$0.00 (local)"
+        elif row.basis == "simulated":
+            cost = f"${row.cost_usd or 0:,.2f} (simulated; demo data)"
         elif row.basis == "free_tier":
             shown = f"${row.if_billed_usd:,.2f}" if row.if_billed_usd is not None else "unknown"
             cost = f"$0.00 (free tier; if billing is enabled: {shown})"

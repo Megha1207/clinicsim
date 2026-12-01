@@ -13,7 +13,7 @@ from clinicsim.core.trace import TokenUsage
 from clinicsim.eval import EvaluationResult, JudgeResult
 from clinicsim.llm.catalog import price_for
 from clinicsim.storage import judge_results, latest_evaluation, list_runs, load_scenario
-from clinicsim.storage.tables import EvaluationRow, ExperimentRow, RunRow
+from clinicsim.storage.tables import EvaluationRow, ExperimentRow, LLMCallRow, RunRow
 
 
 @dataclass
@@ -197,6 +197,17 @@ def load_run_facts(
         if current is None or int(row.evaluator_version) >= int(current.evaluator_version):
             latest[row.run_id] = row
 
+    # Cost recorded at call time, for runs whose model calls were stored; older runs are
+    # priced from the catalog instead. None (unknown) if any stored call had no price.
+    stored_cost: dict[int, float | None] = {}
+    for call in session.exec(
+        select(LLMCallRow).where(col(LLMCallRow.run_id).in_(ids), LLMCallRow.role == "agent")
+    ).all():
+        so_far = stored_cost.get(call.run_id, 0.0)
+        stored_cost[call.run_id] = (
+            None if so_far is None or call.cost_usd is None else so_far + call.cost_usd
+        )
+
     experiment_ids_seen = {r.experiment_id for r in runs if r.experiment_id is not None}
     settings: dict[int, dict[str, object]] = {}
     for exp in session.exec(
@@ -227,7 +238,11 @@ def load_run_facts(
                 latency_s=run.latency_s,
                 input_tokens=run.input_tokens,
                 output_tokens=run.output_tokens,
-                cost_usd=run_cost(run.model_id, spec, run.input_tokens, run.output_tokens),
+                cost_usd=(
+                    stored_cost[run.id]
+                    if run.id in stored_cost
+                    else run_cost(run.model_id, spec, run.input_tokens, run.output_tokens)
+                ),
                 created_at=run.created_at,
             )
         )

@@ -24,7 +24,8 @@ class TokenUsage(Frozen):
     output_tokens: int = 0
 
 
-CostBasis = Literal["paid", "free_tier", "local", "unknown"]
+# simulated: a `demo/...` model from seed data; its price is made up and nothing was billed.
+CostBasis = Literal["paid", "free_tier", "local", "unknown", "simulated"]
 
 
 class LLMCall(Frozen):

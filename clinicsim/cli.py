@@ -693,6 +693,60 @@ def cleanup(
             typer.echo("No abandoned experiments.")
 
 
+SEED_FILE = Path("data/seed/real-runs.json.gz")
+
+
+@app.command()
+def seed(
+    real: Annotated[
+        bool,
+        typer.Option(help=f"Also import the real free-tier runs in {SEED_FILE}."),
+    ] = True,
+    force: Annotated[
+        bool, typer.Option("--force", help="Seed even if the database already has runs.")
+    ] = False,
+    db: DbOption = None,
+) -> None:
+    """Fill a database with demo data for the dashboard. Makes no API call.
+
+    Simulated runs use `demo/...` models through the real agents, environment and
+    evaluator; their latency, tokens and prices are simulated and labelled so. Real runs
+    are imported from an export of actual experiments.
+    """
+    from clinicsim.demo.seed import is_seeded
+    from clinicsim.demo.seed import seed as run_seed
+
+    with Session(_engine(db)) as session:
+        if is_seeded(session) and not force:
+            typer.secho("The database already has runs; pass --force to add demo data.", fg="red")
+            raise typer.Exit(code=1)
+        summary = run_seed(session, real_runs=SEED_FILE if real else None)
+    typer.echo(
+        f"Seeded {summary.runs} runs ({summary.real_runs} real, "
+        f"{summary.runs - summary.real_runs} simulated) in experiments "
+        f"{', '.join(map(str, summary.experiments))}."
+    )
+
+
+@app.command("export-seed")
+def export_seed(
+    experiment_id: Annotated[
+        list[int], typer.Option("--experiment-id", help="Experiment to export (repeatable).")
+    ],
+    out: Annotated[Path, typer.Option(help="Output file.")] = SEED_FILE,
+    db: DbOption = None,
+) -> None:
+    """Export real experiments (current runs, traces, scenario versions) for `seed`."""
+    from clinicsim.demo.export import export_runs
+
+    with Session(_engine(db)) as session:
+        try:
+            n = export_runs(session, experiment_id, out)
+        except KeyError as exc:
+            raise typer.BadParameter(str(exc), param_hint="--experiment-id") from exc
+    typer.echo(f"Exported {n} runs from {len(experiment_id)} experiment(s) to {out}")
+
+
 @app.command()
 def serve(
     host: Annotated[str, typer.Option(help="Interface to listen on.")] = "127.0.0.1",

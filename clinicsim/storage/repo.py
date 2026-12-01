@@ -8,7 +8,7 @@ import json
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 from alembic import command
 from alembic.config import Config as AlembicConfig
@@ -487,7 +487,7 @@ def llm_calls(session: Session, run_id: int) -> list[LLMCall]:
 
 
 def _basis(value: str) -> CostBasis:
-    bases: tuple[CostBasis, ...] = ("paid", "free_tier", "local", "unknown")
+    bases: tuple[CostBasis, ...] = get_args(CostBasis)
     return next((b for b in bases if b == value), "unknown")
 
 

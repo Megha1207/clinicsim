@@ -185,7 +185,12 @@ def regressions(
             )
             continue
         sb, sh = stats(b), stats(h)
-        pass_delta = _delta(sb.pass_rate, sh.pass_rate)
+        # From the counts, not the rounded rates (2/3 - 1/3 is 0.3333, not 0.3334).
+        pass_delta = (
+            _round(sh.successes / sh.n_runs - sb.successes / sb.n_runs)
+            if sb.n_runs and sh.n_runs
+            else None
+        )
         partial_delta = _delta(sb.mean_partial_score, sh.mean_partial_score)
         rows.append(
             RegressionRow(

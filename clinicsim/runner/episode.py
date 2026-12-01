@@ -54,6 +54,7 @@ class EpisodeRecorder:
         self._seed = 0
         self._started = time.perf_counter()
         self._context: calls.CallContext | None = None
+        self._begun = False
 
     def begin(self, scenario_id: str, agent: Agent, seed: int, state: EnvironmentState) -> None:
         with self._lock:
@@ -64,6 +65,7 @@ class EpisodeRecorder:
             self._state = state
             self._started = time.perf_counter()
             self._context = calls.current()  # the run's calls are recorded there
+            self._begun = True
 
     def add_usage(self, usage: TokenUsage) -> None:
         with self._lock:
@@ -77,9 +79,17 @@ class EpisodeRecorder:
             self._steps.append(step)
             self._state = state
 
-    def snapshot(self, end: EndReason | None = None) -> Trace:
+    def partial(self) -> Trace | None:
+        """The trace of a run that did not finish (infra error, spending cap, Ctrl+C,
+        abandoned by the watchdog): the steps so far, every model call, and the call still
+        waiting for a response, if any. None if the episode never started."""
+        if not self._begun:
+            return None
+        return self.snapshot(in_flight=True)
+
+    def snapshot(self, end: EndReason | None = None, *, in_flight: bool = False) -> Trace:
         """The trace so far. `end` is set only for an episode that ended as an agent
-        outcome; a partial trace (infra error, cut off, abandoned) has none."""
+        outcome; a partial trace has none."""
         with self._lock:
             return Trace(
                 scenario_id=self._scenario_id,
@@ -93,7 +103,7 @@ class EpisodeRecorder:
                 token_usage=self._usage,
                 latency_s=time.perf_counter() - self._started,
                 end_reason=end,
-                llm_calls=self._context.recorded() if self._context else (),
+                llm_calls=self._context.recorded(in_flight=in_flight) if self._context else (),
             )
 
 

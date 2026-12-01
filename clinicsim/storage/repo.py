@@ -254,13 +254,19 @@ def save_run(
     reference_steps: int | None = None,
     supersedes: int | None = None,
 ) -> int:
-    """Store one run. `trace` is None for infra errors and for runs cut off by the budget.
+    """Store one run.
+
+    A completed run has a full trace. A run that did not finish (`status` infra_error or
+    incomplete) has its partial trace, the steps and model calls so far, or None if it
+    never started. Only completed runs are evaluated.
 
     `supersedes` is the earlier attempt (infra_error or incomplete) this run retries; it is
     kept, marked as superseded, in the same transaction.
     """
     if trace is None and status not in ("infra_error", "incomplete"):
         raise ValueError("a run without a trace must be 'infra_error' or 'incomplete'")
+    if status not in (None, "completed", "infra_error", "incomplete"):
+        raise ValueError(f"unknown run status {status!r}")
     run = RunRow(
         experiment_id=experiment_id,
         scenario_id=scenario.id,
@@ -269,7 +275,7 @@ def save_run(
         model_id=model_id,
         seed=seed,
         repeat=repeat,
-        status="completed" if trace is not None else str(status),
+        status=str(status) if status is not None else "completed",
         error_kind=error_kind,
         error=clean_error(error) if error else error,
         reference_steps=reference_steps,
@@ -323,10 +329,9 @@ def get_run(session: Session, run_id: int) -> RunRow:
 
 
 def load_trace(session: Session, run_id: int) -> Trace:
-    """Rebuild the exact Trace that was stored."""
+    """Rebuild the exact Trace that was stored. For a run that did not finish this is its
+    partial trace (possibly empty, if it failed before its first step)."""
     run = get_run(session, run_id)
-    if run.status != "completed":
-        raise ValueError(f"run {run_id} has no trace (status {run.status})")
     rows = session.exec(
         select(TraceStepRow).where(TraceStepRow.run_id == run_id).order_by(col(TraceStepRow.index))
     ).all()
@@ -509,8 +514,11 @@ def latest_evaluation(session: Session, run_id: int) -> EvaluationResult | None:
 
 
 def evaluate_run(session: Session, run_id: int) -> EvaluationResult:
-    """Evaluate a stored run against the scenario version it actually ran on."""
+    """Evaluate a stored run against the scenario version it actually ran on. Only
+    completed runs are evaluated; a partial trace is kept for debugging, never scored."""
     run = get_run(session, run_id)
+    if run.status != "completed":
+        raise ValueError(f"run {run_id} did not complete (status {run.status}); not evaluated")
     scenario = load_scenario(session, run.scenario_id, run.scenario_version)
     result = evaluate(scenario, load_trace(session, run_id), reference_steps=run.reference_steps)
     save_evaluation(session, run_id, result)

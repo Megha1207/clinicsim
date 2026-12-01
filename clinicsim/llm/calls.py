@@ -82,6 +82,8 @@ class CallContext:
     calls: int = 0
     llm_calls: list[LLMCall] = field(default_factory=list)  # every call made, in order
     retries: int = 0  # retried attempts within the call in progress
+    # The call waiting for a response, if any: (index, model, started_at, monotonic start).
+    in_flight: tuple[int, str, dt.datetime, float] | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def remaining(self) -> float | None:
@@ -111,14 +113,39 @@ class CallContext:
             self.retries = 0
             return self.calls
 
-    def record(self, call: LLMCall) -> None:
+    def recorded(self, *, in_flight: bool = False) -> tuple[LLMCall, ...]:
+        """A snapshot, safe to take from another thread while the run goes on. With
+        `in_flight`, a call still waiting for its response is included, marked as such:
+        for a run that is being stopped or abandoned, that call is why."""
         with self._lock:
-            self.llm_calls.append(call)
+            done = tuple(self.llm_calls)
+            waiting = self.in_flight
+            retries = self.retries
+        if not in_flight or waiting is None:
+            return done
+        index, model, started_at, started = waiting
+        nothing = cost_of(model, TokenUsage())
+        pending = LLMCall(
+            index=index,
+            role=self.role,
+            model=model,
+            started_at=started_at,
+            latency_s=self.clock() - started,
+            cost_usd=nothing.cost_usd,
+            cost_basis=nothing.basis,
+            retries=retries,
+            error="no response: the call was still waiting when the run was stopped",
+        )
+        return (*done, pending)
 
-    def recorded(self) -> tuple[LLMCall, ...]:
-        """A snapshot, safe to take from another thread while the run goes on."""
+    def _start_call(self, index: int, model: str, started_at: dt.datetime) -> None:
         with self._lock:
-            return tuple(self.llm_calls)
+            self.in_flight = (index, model, started_at, self.clock())
+
+    def _end_call(self, call: LLMCall) -> None:
+        with self._lock:
+            self.in_flight = None
+            self.llm_calls.append(call)
 
     def emit(self, kind: EventKind, **values: Any) -> None:
         # Once stopped (Ctrl+C, or abandoned by the watchdog) a run is already recorded;
@@ -204,6 +231,7 @@ class ObservedChatModel:
         model = self.spec or f"{self.provider}/{self.model_id}"
         started_at = dt.datetime.now(dt.UTC)
         started = time.monotonic()
+        context._start_call(number, model, started_at)
         try:
             response = self.inner.complete(system, messages, tools)
         except Exception as exc:
@@ -213,7 +241,7 @@ class ObservedChatModel:
             error = describe_error(exc)
             # Providers report no usage for a failed call, so it is recorded with no tokens.
             nothing = cost_of(model, TokenUsage())
-            context.record(
+            context._end_call(
                 LLMCall(
                     index=number,
                     role=context.role,
@@ -230,7 +258,7 @@ class ObservedChatModel:
             raise
         latency = time.monotonic() - started
         cost = cost_of(model, response.usage)
-        context.record(
+        context._end_call(
             LLMCall(
                 index=number,
                 role=context.role,

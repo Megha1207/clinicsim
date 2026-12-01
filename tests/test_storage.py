@@ -133,7 +133,9 @@ def test_reevaluate_reports_changed_verdicts(session: Session) -> None:
     assert latest_evaluation(session, ok_run).task_success  # type: ignore[union-attr]
 
 
-def test_errored_runs_have_no_trace_and_are_skipped(session: Session) -> None:
+def test_errored_runs_without_steps_load_empty_and_are_never_evaluated(
+    session: Session,
+) -> None:
     bundle = BUNDLES[0]
     run_id = save_run(
         session,
@@ -147,8 +149,10 @@ def test_errored_runs_have_no_trace_and_are_skipped(session: Session) -> None:
     )
     run = get_run(session, run_id)
     assert run.status == "infra_error" and run.error == "APIConnectionError: boom"
-    with pytest.raises(ValueError):
-        load_trace(session, run_id)
+    trace = load_trace(session, run_id)
+    assert trace.steps == () and trace.llm_calls == () and trace.end_reason is None
+    with pytest.raises(ValueError, match="did not complete"):
+        evaluate_run(session, run_id)
     assert reevaluate(session, [run_id]).skipped == [run_id]
 
 

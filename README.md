@@ -239,8 +239,9 @@ k = 3), stores each run as it finishes, and writes `reports/experiment-<id>.md` 
 - excluded runs
 - limitations, including which providers were tested and how the judge relates to them
 
-**How runs are classified.** Every run that produces a trace is an agent outcome. It is
-evaluated and counted in every metric, whatever way it ended:
+**How runs are classified.** Every run that the agent finished on its own terms is an agent
+outcome (status `completed`). It is evaluated and counted in every metric, whatever way it
+ended:
 
 | End | Meaning |
 |---|---|
@@ -254,7 +255,12 @@ All but `submitted` fail the `submitted_final` check. Only two kinds of run are 
 the metrics, and both are listed in the report:
 - `infra_error`: API errors, timeouts, rate limits, 503s (`unavailable`) and exhausted
   quotas (`quota`).
-- `incomplete`: runs stopped by the spending cap.
+- `incomplete`: runs stopped by the spending cap or Ctrl+C.
+
+Runs in both groups still keep a **partial trace** for debugging: every step taken and every
+model call made before the run stopped, including the call it was stuck in (marked "no
+response") when the watchdog abandoned it or Ctrl+C stopped it. Partial traces are never
+evaluated, and a resume still retries these runs.
 
 Bad credentials or an unknown model stop the whole experiment. Any other exception is a bug
 in the harness, and it stops the run loudly rather than being hidden as an infra error.
@@ -284,11 +290,16 @@ Tables:
 | `scenarios` | Each scenario version an agent actually ran on, keyed by `(id, content hash)` |
 | `experiments` | Name, agents, scenarios, k, judge, per-model settings, cost cap, report path |
 | `runs` | One episode: agent, model, seed, status, end reason or error, final state, tokens, latency |
-| `trace_steps` | Each step's message, tool call, result and state diff |
+| `trace_steps` | Each step's message, tool call, result, state diff, start time and model call |
+| `llm_calls` | Each model call: tokens, latency, cost and basis, retries, error, response |
 | `evaluations` | One deterministic evaluation per run and evaluator version |
 | `check_results` | Each check result of an evaluation, with step references |
 | `judge_results` | Rubric judge scores, kept apart from evaluations |
 
 Traces are stored in full and reload exactly, and a test checks this for every scenario.
+Each run's model calls are stored in `llm_calls` (one row per call, the judge's included):
+start time, latency, tokens, retries, the response, and the cost at call time with its basis
+(paid, free tier with the paid equivalent, local, or unknown). Each trace step records which
+call produced it and when it started.
 `reevaluate` scores each run against the scenario version it actually saw. It replaces an
 evaluation from the same evaluator version and keeps those from older versions.

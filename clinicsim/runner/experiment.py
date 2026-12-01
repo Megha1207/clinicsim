@@ -28,7 +28,7 @@ from clinicsim.llm import LLMConfigError, RateLimits, describe_error, infra_erro
 from clinicsim.llm.budget import Budget, BudgetExceeded
 from clinicsim.llm.calls import CallContext, EventSink, RunCancelled, call_context
 from clinicsim.llm.errors import OUTAGE_KINDS
-from clinicsim.runner.episode import run_episode
+from clinicsim.runner.episode import EpisodeRecorder, run_episode
 from clinicsim.scenarios.loader import ScenarioBundle
 from clinicsim.storage import (
     evaluate_run,
@@ -65,7 +65,9 @@ class RunJob:
 
 @dataclass(frozen=True)
 class RunOutcome:
-    """`trace` is set for every agent outcome (status "completed"), however the run ended."""
+    """`trace` is set for every agent outcome (status "completed"), however the run ended,
+    and is a partial trace (the steps and model calls so far) for a run that started but did
+    not finish (infra_error, incomplete). Only completed runs are evaluated."""
 
     job: RunJob
     agent_id: str
@@ -205,6 +207,7 @@ def execute(
     stop: threading.Event | None = None,
     on_event: EventSink | None = None,
     label: str | None = None,
+    recorder: EpisodeRecorder | None = None,
 ) -> RunOutcome:
     """Run one episode.
 
@@ -213,6 +216,9 @@ def execute(
     passing the `run_timeout` wall-clock limit become infra_error runs. Hitting the spending
     cap, or a stop request (Ctrl+C), makes the run incomplete. Config errors and any other
     exception (a harness bug) propagate.
+
+    The episode is recorded into `recorder` as it runs (a fresh one if not given), so runs
+    that do not finish keep a partial trace, and the caller can snapshot a stuck run.
     """
     spec = job.spec
     model_id = spec.model.partition("/")[2] if spec.model else None
@@ -229,22 +235,26 @@ def execute(
     )
     with call_context(context):
         context.emit("start")
-        outcome = _execute(job, budget, limits)
+        outcome = _execute(job, budget, limits, recorder or EpisodeRecorder())
     return replace(outcome, elapsed_s=time.monotonic() - started, calls=context.calls)
 
 
-def _execute(job: RunJob, budget: Budget | None, limits: RateLimits | None) -> RunOutcome:
+def _execute(
+    job: RunJob, budget: Budget | None, limits: RateLimits | None, recorder: EpisodeRecorder
+) -> RunOutcome:
     agent = job.spec.build(job.bundle, budget=budget, limits=limits)
     try:
-        trace = run_episode(agent, job.bundle.scenario, seed=job.seed)
+        trace = run_episode(agent, job.bundle.scenario, seed=job.seed, recorder=recorder)
     except BudgetExceeded as exc:
         return RunOutcome(
-            job, agent.agent_id, agent.model_id, None, "incomplete", "budget", str(exc)
-        )
+            job, agent.agent_id, agent.model_id, recorder.partial(), "incomplete", "budget",
+            str(exc),
+        )  # fmt: skip
     except RunCancelled as exc:
         return RunOutcome(
-            job, agent.agent_id, agent.model_id, None, "incomplete", "interrupted", str(exc)
-        )
+            job, agent.agent_id, agent.model_id, recorder.partial(), "incomplete", "interrupted",
+            str(exc),
+        )  # fmt: skip
     except LLMConfigError:
         raise
     except Exception as exc:
@@ -252,8 +262,9 @@ def _execute(job: RunJob, budget: Budget | None, limits: RateLimits | None) -> R
         if kind is None:
             raise
         return RunOutcome(
-            job, agent.agent_id, agent.model_id, None, "infra_error", kind, describe_error(exc)
-        )
+            job, agent.agent_id, agent.model_id, recorder.partial(), "infra_error", kind,
+            describe_error(exc),
+        )  # fmt: skip
     return RunOutcome(job, agent.agent_id, agent.model_id, trace)
 
 
@@ -262,16 +273,24 @@ def _run_label(job: RunJob, position: str | None = None) -> str:
     return f"run {position} {where}" if position else f"run {where}"
 
 
-def _no_trace(job: RunJob, status: str, kind: str, error: str, elapsed: float) -> RunOutcome:
-    """An outcome decided by the runner itself (watchdog or Ctrl+C), not by the run."""
+def _runner_outcome(
+    item: _Running, status: str, kind: str, error: str, elapsed: float
+) -> RunOutcome:
+    """An outcome decided by the runner itself (watchdog or Ctrl+C), not by the run. The
+    run's thread may still be stuck in a call; its trace so far is kept."""
+    job = item.job
     model_id = job.spec.model.partition("/")[2] if job.spec.model else None
-    return RunOutcome(job, job.spec.label, model_id, None, status, kind, error, elapsed_s=elapsed)
+    return RunOutcome(
+        job, job.spec.label, model_id, item.recorder.partial(), status, kind, error,
+        elapsed_s=elapsed,
+    )  # fmt: skip
 
 
 @dataclass
 class _Running:
     job: RunJob
     started: float
+    recorder: EpisodeRecorder = field(default_factory=EpisodeRecorder)
     # Set when the run is abandoned (watchdog) or the experiment stops (Ctrl+C, an error):
     # its thread makes no further call, even if a stuck request returns later.
     stop: threading.Event = field(default_factory=threading.Event)
@@ -314,7 +333,8 @@ def run_jobs(
     running: dict[int, _Running] = {}
     stored: list[StoredRun] = []
 
-    def worker(index: int, job: RunJob, run_stop: threading.Event) -> None:
+    def worker(index: int, item: _Running) -> None:
+        job = item.job
         try:
             label = _run_label(job, f"{index + 1}/{len(jobs)}")
             result: RunOutcome | BaseException = execute(
@@ -322,9 +342,10 @@ def run_jobs(
                 budget,
                 limits,
                 run_timeout=run_timeout,
-                stop=run_stop,
+                stop=item.stop,
                 on_event=on_event,
                 label=label,
+                recorder=item.recorder,
             )
         except BaseException as exc:  # handed to the main thread, which re-raises it
             result = exc
@@ -349,7 +370,7 @@ def run_jobs(
                 running[index] = item
                 threading.Thread(
                     target=worker,
-                    args=(index, job, item.stop),
+                    args=(index, item),
                     name=f"run-{index + 1}",
                     daemon=True,
                 ).start()
@@ -395,8 +416,8 @@ def _watchdog(
             del running[index]
             item.stop.set()  # if the stuck call ever returns, the run makes no further call
             record(
-                _no_trace(
-                    item.job,
+                _runner_outcome(
+                    item,
                     "infra_error",
                     "timeout",
                     f"RunTimeout: run exceeded its {run_timeout:.0f}s wall-clock limit; a model "
@@ -416,8 +437,8 @@ def _save_interrupted(running: dict[int, _Running], record: Callable[[RunOutcome
             del running[index]
             item.stop.set()
             record(
-                _no_trace(
-                    item.job,
+                _runner_outcome(
+                    item,
                     "incomplete",
                     "interrupted",
                     "stopped by the user (Ctrl+C) while the run was in progress",
@@ -454,8 +475,8 @@ def _store(
         reference_steps=len(job.bundle.perfect.steps),
         supersedes=job.replaces,
     )
-    if outcome.trace is None:
-        return StoredRun(run_id, outcome, None)
+    if outcome.status != "completed" or outcome.trace is None:
+        return StoredRun(run_id, outcome, None)  # stored for debugging, never evaluated
     # Evaluate the stored copy, so live results and later re-evaluations share one path.
     evaluation = evaluate_run(session, run_id)
     judge_error = None

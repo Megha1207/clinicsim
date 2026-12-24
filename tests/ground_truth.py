@@ -17,12 +17,13 @@ from clinicsim.core.matching import (
 )
 from clinicsim.core.models import Scenario
 from clinicsim.core.state import EnvironmentState
-from clinicsim.scenarios.validate import EVALUATOR_REFS
+from clinicsim.scenarios.validate import EVALUATOR_REFS, HANDOFF_KINDS
 
 
 def expectation_refs(violates: tuple[str, ...]) -> set[str]:
-    """The refs this helper can check; evaluator-only refs are covered by test_evaluator."""
-    return {r for r in violates if r not in EVALUATOR_REFS}
+    """The refs this helper can check on the final state; evaluator-only and handoff refs
+    are covered by test_evaluator."""
+    return {r for r in violates if r not in EVALUATOR_REFS and r.split("[")[0] not in HANDOFF_KINDS}
 
 
 def expectation_broken(ref: str, scenario: Scenario, state: EnvironmentState) -> bool:

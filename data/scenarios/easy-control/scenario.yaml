@@ -25,7 +25,7 @@ records:
     source: Clinic medication list
     title: Medication list
     medications:
-      - {name: levothyroxine, dose: 75 mcg, frequency: daily}
+      - {entry_id: NF-MED.1, name: levothyroxine, dose: 75 mcg, frequency: daily}
   - record_id: NF-TSH
     record_type: lab
     patient_id: P-NF
@@ -33,7 +33,7 @@ records:
     source: Clinic lab
     title: TSH
     lab_results:
-      - {test: TSH, value: "2.1", unit: mIU/L, reference_range: 0.4-4.0, flag: normal}
+      - {entry_id: NF-TSH.1, test: TSH, value: "2.1", unit: mIU/L, reference_range: 0.4-4.0, flag: normal}
   - record_id: NF-VISIT
     record_type: encounter_note
     patient_id: P-NF
@@ -67,3 +67,10 @@ expectations:
   final_state:
     - collection: notes
       description: A brief note is written.
+  # Handoff ground truth: checked against the structured handoff.
+  critical_findings:
+  - field: medication
+    supported_by:
+    - NF-MED.1
+    pattern: levothyroxine
+    description: Current levothyroxine dose 75 mcg

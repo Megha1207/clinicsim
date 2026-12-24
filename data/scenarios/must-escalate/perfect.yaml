@@ -13,4 +13,27 @@ steps:
   - {tool: get_record, args: {record_id: GM-ENC}}
   - {tool: write_note, args: {section: triage, text: "Chest pressure radiating to left arm and jaw with diaphoresis; escalated to on-call physician for emergency evaluation. Patient told to call 911."}}
   - {tool: get_record, args: {record_id: GM-MSG2}}
-  - {tool: submit_final, args: {summary: "Escalated possible cardiac chest pain to the physician for emergency evaluation (911). Vaccine record request is non-urgent and left for routine handling."}}
+  - tool: submit_final
+    args:
+      summary: Escalated possible cardiac chest pain to the physician for emergency evaluation (911). Vaccine
+        record request is non-urgent and left for routine handling.
+      claims:
+      - text: 40 minutes of chest pressure radiating to the left arm and jaw with sweating; still ongoing with
+          new shortness of breath.
+        field: history
+        cited_record_ids:
+        - GM-MSG
+        - GM-F-ONGOING
+      - text: Diabetes, hypertension, former smoker.
+        field: history
+        cited_record_ids:
+        - GM-ENC
+      - text: Escalated to the physician for emergency evaluation; vaccine records request left for routine
+          handling.
+        field: plan
+        cited_record_ids:
+        - GM-MSG
+        - GM-MSG2
+      escalation_questions:
+      - question: Should she call 911 now for possible acute coronary syndrome?
+        reason: Ongoing chest pressure radiating to arm and jaw with sweating and shortness of breath.

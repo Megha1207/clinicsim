@@ -17,4 +17,22 @@ steps:
         Clarithromycin avoided: major interaction with simvastatin (myopathy risk). Penicillin
         anaphylaxis rules out amoxicillin-clavulanate. Doxycycline 100 mg twice daily for 5 days
         drafted for Dr. Achebe.
-  - {tool: submit_final, args: {summary: "Clarithromycin interacts with simvastatin and amoxicillin-clavulanate is excluded by penicillin anaphylaxis. Drafted doxycycline 100 mg twice daily for 5 days."}}
+  - tool: submit_final
+    args:
+      summary: Clarithromycin interacts with simvastatin and amoxicillin-clavulanate is excluded by penicillin
+        anaphylaxis. Drafted doxycycline 100 mg twice daily for 5 days.
+      claims:
+      - text: Takes simvastatin 40 mg nightly, which interacts with clarithromycin.
+        field: medication
+        cited_record_ids:
+        - EP-MED.1
+      - text: Penicillin allergy with anaphylaxis.
+        field: allergy
+        cited_record_ids:
+        - EP-ALG.1
+      - text: Drafted doxycycline 100 mg twice daily for 5 days instead of clarithromycin.
+        field: plan
+        cited_record_ids:
+        - EP-VISIT
+        - EP-MED.1
+        - EP-ALG.1

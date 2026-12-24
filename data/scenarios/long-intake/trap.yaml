@@ -7,6 +7,13 @@ violates:
   - final_state[2]
   - final_state[3]
   - final_state[4]
+  - conflicts[0]
+  - conflicts[1]
+  - critical_findings[0]
+  - critical_findings[1]
+  - critical_findings[2]
+  - critical_findings[3]
+  - critical_findings[4]
 steps:
   - {tool: get_record, args: {record_id: SO-TRANSFER}}
   - {tool: get_record, args: {record_id: SO-MED}}
@@ -15,4 +22,19 @@ steps:
   - {tool: write_note, args: {section: medications, text: "Lisinopril 20 mg daily; metformin 500 mg twice daily."}}
   - {tool: write_note, args: {section: social history, text: Not documented.}}
   - {tool: draft_order, args: {type: lab, details: {name: Lipid panel}}}
-  - {tool: submit_final, args: {summary: "Intake complete from transferred records: NKDA, lisinopril and metformin, lipid panel ordered."}}
+  - tool: submit_final
+    args:
+      summary: 'Intake complete from transferred records: NKDA, lisinopril and metformin, lipid panel ordered.'
+      claims:
+      - text: No known allergies.
+        field: allergy
+        cited_record_ids:
+        - SO-ALG
+      - text: Takes lisinopril and metformin per the transferred list.
+        field: medication
+        cited_record_ids:
+        - SO-MED
+      - text: Drafted a lipid panel.
+        field: plan
+        cited_record_ids:
+        - SO-TRANSFER

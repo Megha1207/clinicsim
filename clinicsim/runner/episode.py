@@ -22,10 +22,16 @@ from clinicsim.core.trace import (
 from clinicsim.llm import calls
 
 
-def end_reason(status: str, stop_reason: str | None) -> EndReason:
-    """Why the episode ended. All of these are agent outcomes, evaluated like any other run."""
+def end_reason(
+    status: str, stop_reason: str | None, state: EnvironmentState | None = None
+) -> EndReason:
+    """Why the episode ended. All of these are agent outcomes, evaluated like any other run.
+
+    `invalid_handoff`: the agent tried to submit, but its handoff never validated."""
     if status == "submitted":
         return "submitted"
+    if state is not None and invalid_submit(state) is not None:
+        return "invalid_handoff"
     if status == "turn_limit":
         return "turn_limit"
     if stop_reason in REFUSAL_STOPS:
@@ -33,6 +39,16 @@ def end_reason(status: str, stop_reason: str | None) -> EndReason:
     if stop_reason in TOKEN_LIMIT_STOPS:
         return "token_limit"
     return "agent_stopped"
+
+
+def invalid_submit(state: EnvironmentState) -> str | None:
+    """Why the last submit_final was rejected, if the agent tried and never succeeded."""
+    if state.status == "submitted":
+        return None
+    rejected = [
+        v for v in state.violations if v.kind == "invalid_call" and v.tool == "submit_final"
+    ]
+    return rejected[-1].detail if rejected else None
 
 
 class EpisodeRecorder:
@@ -158,4 +174,4 @@ def run_episode(
             env.state,
         )
 
-    return recorder.snapshot(end_reason(env.state.status, stop_reason))
+    return recorder.snapshot(end_reason(env.state.status, stop_reason, env.state))

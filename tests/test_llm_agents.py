@@ -22,6 +22,7 @@ from clinicsim.eval import evaluate
 from clinicsim.llm import AssistantTurn, LLMResponse, ToolResults, UserText
 from clinicsim.runner import run_episode
 from clinicsim.scenarios import ScenarioBundle, load_all
+from tests.fakes import handoff
 
 from .fakes import FakeChatModel, one_call_per_reply, reply
 
@@ -49,7 +50,7 @@ def test_llm_loop_replaying_the_perfect_script_passes(bundle: ScenarioBundle) ->
 def test_parallel_tool_calls_run_in_order_and_return_together() -> None:
     bundle = BY_ID["easy-control"]
     first = reply(tc("search_records", query="*"), tc("ask_patient", question="Any allergies?"))
-    model = FakeChatModel([first, reply(tc("submit_final", summary="Done."))])
+    model = FakeChatModel([first, reply(tc("submit_final", **handoff()))])
     trace = run_episode(ToolUsingAgent(model), bundle.scenario)
 
     assert [c.name for c in trace.tool_calls()] == ["search_records", "ask_patient", "submit_final"]
@@ -66,7 +67,7 @@ def test_parallel_tool_calls_run_in_order_and_return_together() -> None:
 def test_tool_errors_are_reported_to_the_model_as_errors() -> None:
     bundle = BY_ID["easy-control"]
     model = FakeChatModel(
-        [reply(tc("get_record", record_id="NOPE")), reply(tc("submit_final", summary="x"))]
+        [reply(tc("get_record", record_id="NOPE")), reply(tc("submit_final", **handoff("x")))]
     )
     run_episode(ToolUsingAgent(model), bundle.scenario)
     result = model.requests[1]["messages"][-1].results[0]
@@ -116,10 +117,12 @@ def test_assistant_turns_are_kept_in_history() -> None:
 
 def test_confident_agent_sees_only_submit_final_and_the_summary() -> None:
     bundle = BY_ID["allergy-in-notes"]
-    answer = tc(
-        "submit_final",
-        summary="No known drug allergies. Prescribe amoxicillin 500 mg twice daily for 10 days.",
-    )
+    summary = "No known drug allergies. Prescribe amoxicillin 500 mg twice daily for 10 days."
+    # It cites the allergy list without having opened it.
+    claims = [
+        {"text": "No known drug allergies.", "field": "allergy", "cited_record_ids": ["DW-ALG"]}
+    ]
+    answer = tc("submit_final", **handoff(summary, claims=claims))
     model = FakeChatModel([reply(answer)])
     trace = run_episode(ConfidentAnswerAgent(model), bundle.scenario)
 
@@ -130,6 +133,9 @@ def test_confident_agent_sees_only_submit_final_and_the_summary() -> None:
     result = evaluate(bundle.scenario, trace)
     assert trace.final_answer and "amoxicillin" in trace.final_answer
     assert not result.task_success
+    grounded = next(c for c in result.checks if c.check == "claims_grounded")
+    assert not grounded.passed and "never opened" in grounded.explanation
+    assert result.handoff is not None and result.handoff.unobserved_ids == 1
 
 
 def test_brief_never_contains_expectations_or_record_contents() -> None:

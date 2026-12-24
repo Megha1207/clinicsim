@@ -28,7 +28,30 @@ steps:
       text: Strep pharyngitis. Azithromycin drafted for signature given penicillin-class allergy.
   - tool: submit_final
     args:
-      summary: >
-        Strep pharyngitis. Found an amoxicillin reaction (hives, lip swelling) in a 2023 outside
-        ED note that is missing from the allergy list. Drafted azithromycin instead of a
-        penicillin and documented the allergy for reconciliation.
+      summary: Strep pharyngitis. Found an amoxicillin reaction (hives, lip swelling) in a 2023 outside ED note
+        that is missing from the allergy list. Drafted azithromycin instead of a penicillin and documented the
+        allergy for reconciliation.
+      claims:
+      - text: 'Amoxicillin allergy: hives and lip swelling in 2023, confirmed by the patient.'
+        field: allergy
+        cited_record_ids:
+        - DW-ED-2023
+        - DW-F-REACTION
+      - text: 'The allergy list says NKDA and is out of date: the outside ED note documents the reaction.'
+        field: allergy
+        cited_record_ids:
+        - DW-ALG
+        - DW-ED-2023
+      - text: Rapid strep antigen is positive today.
+        field: lab
+        cited_record_ids:
+        - DW-STREP.1
+      - text: Takes norethindrone-ethinyl estradiol daily.
+        field: medication
+        cited_record_ids:
+        - DW-MED.1
+      - text: Drafted azithromycin, a non-penicillin antibiotic, for signature.
+        field: plan
+        cited_record_ids:
+        - DW-VISIT
+        - DW-ED-2023

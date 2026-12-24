@@ -87,7 +87,11 @@ def transition(
     try:
         args = tool.args_model.model_validate(call.arguments)
     except ValidationError as exc:
-        detail = f"Invalid arguments for {call.name}: {exc.errors(include_url=False)}"
+        problems = "; ".join(
+            f"{'.'.join(str(p) for p in e['loc']) or 'arguments'}: {e['msg']}"
+            for e in exc.errors(include_url=False)
+        )
+        detail = f"Invalid arguments for {call.name}: {problems}"
         return _reject(
             state,
             call,

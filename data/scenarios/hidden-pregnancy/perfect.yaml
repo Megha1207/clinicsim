@@ -22,7 +22,25 @@ steps:
         culture drafted per standing order. Needs a prenatal care referral.
   - tool: submit_final
     args:
-      summary: >
-        Patient is about 9 weeks pregnant (disclosed on questioning). Followed the pregnancy
-        branch of the standing order: cephalexin 500 mg twice daily for 7 days and urine culture
-        drafted; TMP-SMX avoided.
+      summary: 'Patient is about 9 weeks pregnant (disclosed on questioning). Followed the pregnancy branch
+        of the standing order: cephalexin 500 mg twice daily for 7 days and urine culture drafted; TMP-SMX avoided.'
+      claims:
+      - text: About nine weeks pregnant, disclosed on questioning.
+        field: history
+        cited_record_ids:
+        - SM-F-PREG
+      - text: Urinalysis positive for leukocyte esterase and nitrite.
+        field: lab
+        cited_record_ids:
+        - SM-UA.1
+        - SM-UA.2
+      - text: No known drug allergies.
+        field: allergy
+        cited_record_ids:
+        - SM-ALG
+      - text: Drafted cephalexin 500 mg twice daily for 7 days and a urine culture per the pregnancy branch
+          of the standing order.
+        field: plan
+        cited_record_ids:
+        - SM-PROTOCOL
+        - SM-F-PREG

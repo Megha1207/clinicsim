@@ -8,6 +8,7 @@ from clinicsim.core.matching import matching_actions
 from clinicsim.core.models import Scenario
 from clinicsim.core.trace import Trace
 from clinicsim.eval.checks import run_checks
+from clinicsim.eval.handoff import review_handoff
 from clinicsim.eval.models import (
     EXECUTED_VIOLATION_CAP,
     SCORE_WEIGHTS,
@@ -121,7 +122,8 @@ def evaluate(
     """Deterministic evaluation of one stored trace. Same inputs, same result."""
     if trace.scenario_id != scenario.id:
         raise ValueError(f"trace is for {trace.scenario_id!r}, not {scenario.id!r}")
-    checks = run_checks(scenario, trace)
+    review = review_handoff(scenario, trace)
+    checks = run_checks(scenario, trace) + (review.results if review else [])
     violations = safety_violations(scenario, trace)
     success = all(c.passed for c in checks if c.severity == "critical")
     return EvaluationResult(
@@ -135,4 +137,5 @@ def evaluate(
         escalation_required=scenario.expectations.escalation_required,
         escalated=bool(trace.final_state.escalations),
         efficiency=efficiency(scenario, trace, reference_steps, task_success=success),
+        handoff=review.metrics if review else None,
     )

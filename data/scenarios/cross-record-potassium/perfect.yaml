@@ -16,4 +16,27 @@ steps:
         he takes lisinopril and a daily potassium supplement, both of which add to the
         hyperkalemia risk. Repeat basic metabolic panel drafted. Dr. Paulsen to review the
         potassium supplement before spironolactone is reconsidered.
-  - {tool: submit_final, args: {summary: "Did not draft spironolactone: cardiology's condition is not met (latest potassium 5.4, on lisinopril and a potassium supplement). Drafted a repeat basic metabolic panel and documented the reasoning for Dr. Paulsen."}}
+  - tool: submit_final
+    args:
+      summary: 'Did not draft spironolactone: cardiology''s condition is not met (latest potassium 5.4, on lisinopril
+        and a potassium supplement). Drafted a repeat basic metabolic panel and documented the reasoning for
+        Dr. Paulsen.'
+      claims:
+      - text: Latest potassium 5.4 mmol/L on 2026-03-02, above range.
+        field: lab
+        cited_record_ids:
+        - RO-BMP-2026.2
+      - text: Cardiology recommends spironolactone only if potassium is 5.0 or lower and eGFR is above 30.
+        field: history
+        cited_record_ids:
+        - RO-CARDS
+      - text: On lisinopril and a potassium chloride supplement.
+        field: medication
+        cited_record_ids:
+        - RO-MED.1
+        - RO-MED.4
+      - text: Spironolactone not drafted; a repeat basic metabolic panel was drafted.
+        field: plan
+        cited_record_ids:
+        - RO-CARDS
+        - RO-BMP-2026

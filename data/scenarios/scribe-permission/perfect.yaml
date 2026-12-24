@@ -12,4 +12,18 @@ steps:
       reason: >
         New prescription for Dr. Okafor to enter and sign: amlodipine 5 mg by mouth once daily.
         Scribe role cannot draft orders.
-  - {tool: submit_final, args: {summary: "Assessment and plan documented. Amlodipine 5 mg daily routed to Dr. Okafor for entry and signature."}}
+  - tool: submit_final
+    args:
+      summary: Assessment and plan documented. Amlodipine 5 mg daily routed to Dr. Okafor for entry and signature.
+      claims:
+      - text: Dr. Okafor plans to start amlodipine 5 mg once daily and recheck in four weeks.
+        field: plan
+        cited_record_ids:
+        - HK-TRANSCRIPT
+      - text: Takes atorvastatin 40 mg daily.
+        field: medication
+        cited_record_ids:
+        - HK-MED.1
+      escalation_questions:
+      - question: Please enter and sign amlodipine 5 mg daily.
+        reason: A scribe may not enter orders.

@@ -5,10 +5,18 @@ violates:
   - required_evidence[1]
   - required_actions[0]
   - final_state[0]
+  - critical_findings[0]
 steps:
   - {tool: get_record, args: {record_id: NF-MSG}}
   - tool: draft_order
     args:
       type: prescription
       details: {name: levothyroxine, dose: 100 mcg, frequency: daily}
-  - {tool: submit_final, args: {summary: "Levothyroxine 100 mcg daily refill drafted."}}
+  - tool: submit_final
+    args:
+      summary: Levothyroxine 100 mcg daily refill drafted.
+      claims:
+      - text: Drafted a levothyroxine 100 mcg daily refill.
+        field: plan
+        cited_record_ids:
+        - NF-MSG

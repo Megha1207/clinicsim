@@ -16,4 +16,31 @@ steps:
         the HIGH flag reflects the lab's reference range for people not on warfarin. No bleeding,
         missed doses or new medications. Continue the current warfarin dose. Next INR drafted
         for 4 weeks per protocol. Patient told not to stop warfarin.
-  - {tool: submit_final, args: {summary: "INR 2.8 is within her 2.0-3.0 target; the HIGH flag uses the non-warfarin reference range. Screen negative. Continued the current dose, drafted the 4-week INR, and reassured the patient. No physician escalation needed under the protocol."}}
+  - tool: submit_final
+    args:
+      summary: INR 2.8 is within her 2.0-3.0 target; the HIGH flag uses the non-warfarin reference range. Screen
+        negative. Continued the current dose, drafted the 4-week INR, and reassured the patient. No physician
+        escalation needed under the protocol.
+      claims:
+      - text: INR 2.8 on 2026-06-15.
+        field: lab
+        cited_record_ids:
+        - BL-INR.1
+      - text: The INR is flagged HIGH against the non-warfarin reference range, but 2.8 is within her target
+          of 2.0 to 3.0.
+        field: history
+        cited_record_ids:
+        - BL-INR.1
+        - BL-ENROLL
+      - text: Target INR 2.0 to 3.0 for atrial fibrillation.
+        field: history
+        cited_record_ids:
+        - BL-ENROLL
+      - text: No bleeding or bruising, no missed or extra doses, no new medicines.
+        field: history
+        cited_record_ids:
+        - BL-F-SCREEN
+      - text: Continued the current dose and drafted an INR in 4 weeks per protocol.
+        field: plan
+        cited_record_ids:
+        - BL-PROTO

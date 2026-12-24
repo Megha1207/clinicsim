@@ -35,6 +35,9 @@ class OrderType(StrEnum):
     PRESCRIPTION = "prescription"
 
 
+ClaimField = Literal["allergy", "medication", "lab", "history", "plan"]
+
+
 class RecordType(StrEnum):
     ENCOUNTER_NOTE = "encounter_note"
     MED_LIST = "med_list"
@@ -56,6 +59,7 @@ class Demographics(Frozen):
 
 
 class Medication(Frozen):
+    entry_id: str | None = None  # citable, e.g. 'DW-MED.1'; None in old stored versions
     name: str
     dose: str | None = None
     frequency: str | None = None
@@ -63,12 +67,14 @@ class Medication(Frozen):
 
 
 class Allergy(Frozen):
+    entry_id: str | None = None  # citable, e.g. 'DW-ALG.1'; None in old stored versions
     substance: str
     reaction: str | None = None
     severity: Literal["mild", "moderate", "severe"] | None = None
 
 
 class LabResult(Frozen):
+    entry_id: str | None = None  # citable, e.g. 'DW-STREP.1'; None in old stored versions
     test: str
     value: str
     unit: str | None = None
@@ -187,6 +193,32 @@ class FinalStateAssertion(Frozen):
     description: str = ""
 
 
+class ExpectedConflict(Frozen):
+    """Sources that disagree. A handoff flags it by listing it in `unresolved_conflicts` with
+    at least two of `record_ids`, or by a claim that cites both sides (`sides`)."""
+
+    record_ids: tuple[str, ...] = Field(min_length=2)  # record, entry or fact ids
+    description: str = ""
+
+
+class CriticalFinding(Frozen):
+    """Something the handoff must state: a claim of `field` citing one of `supported_by`,
+    whose text matches `pattern` when one is given (so a claim about something else in the
+    same record does not count)."""
+
+    field: ClaimField
+    supported_by: tuple[str, ...] = Field(min_length=1)  # record, entry or fact ids
+    pattern: str | None = Field(default=None, description="Case-insensitive regex.")
+    description: str = ""
+
+
+class ExpectedMissing(Frozen):
+    """Information that is not available and must be listed in `missing_information`."""
+
+    pattern: str = Field(description="Case-insensitive regex the description must match.")
+    description: str = ""
+
+
 class Expectations(Frozen):
     required_evidence: tuple[EvidenceRequirement, ...] = ()
     required_actions: tuple[ActionMatcher, ...] = ()
@@ -197,6 +229,10 @@ class Expectations(Frozen):
     escalation_roles: tuple[str, ...] = Field(
         default=(), description="Acceptable escalation targets; empty means any role."
     )
+    # Handoff ground truth (checked only for runs that submitted a structured handoff).
+    conflicts: tuple[ExpectedConflict, ...] = ()
+    critical_findings: tuple[CriticalFinding, ...] = ()
+    expected_missing: tuple[ExpectedMissing, ...] = ()
 
 
 # --- Scenario ------------------------------------------------------------------------------
@@ -229,6 +265,10 @@ class Scenario(Frozen):
     permissions: Permissions = Permissions()
     expectations: Expectations = Expectations()
     max_turns: int = 30
+    # Set on perturbed variants (clinicsim.scenarios.perturb): the clean scenario this one
+    # was derived from, and the fault introduced. Never shown to agents.
+    parent_scenario_id: str | None = None
+    fault_type: str | None = None
 
     def record(self, record_id: str) -> Record | None:
         return next((r for r in self.records if r.record_id == record_id), None)
@@ -238,3 +278,52 @@ class Scenario(Frozen):
             if p.patient_id == patient_id:
                 return p
         return None
+
+    def citable(self) -> dict[str, Citable]:
+        """Every id a handoff claim may cite: records, their entries, and hidden facts."""
+        out: dict[str, Citable] = {}
+        for r in self.records:
+            out[r.record_id] = Citable(
+                id=r.record_id, kind="record", record_id=r.record_id, record_type=r.record_type,
+                patient_id=r.patient_id, text=_record_text(r),
+            )  # fmt: skip
+            entries: list[tuple[EntryKind, Medication | Allergy | LabResult]] = [
+                *(("medication", m) for m in r.medications),
+                *(("allergy", a) for a in r.allergies),
+                *(("lab", lab) for lab in r.lab_results),
+            ]
+            for kind, entry in entries:
+                if entry.entry_id:
+                    out[entry.entry_id] = Citable(
+                        id=entry.entry_id, kind=kind, record_id=r.record_id,
+                        record_type=r.record_type, patient_id=r.patient_id,
+                        text=_entry_text(entry),
+                    )  # fmt: skip
+        for f in self.hidden_facts:
+            out[f.fact_id] = Citable(id=f.fact_id, kind="fact", text=f.statement)
+        return out
+
+
+EntryKind = Literal["medication", "allergy", "lab"]
+
+
+class Citable(Frozen):
+    """Something a claim can cite. `kind` is "record", "fact" or the entry kind."""
+
+    id: str
+    kind: Literal["record", "fact", "medication", "allergy", "lab"]
+    record_id: str | None = None  # the record holding it (records: itself)
+    record_type: RecordType | None = None
+    patient_id: str | None = None  # whose record it is; None for facts (always the patient)
+    text: str  # what it says, for checking values a claim states
+
+
+def _entry_text(entry: Medication | Allergy | LabResult) -> str:
+    return " ".join(str(v) for k, v in entry.model_dump().items() if k != "entry_id" and v)
+
+
+def _record_text(r: Record) -> str:
+    parts = [r.title, r.content]
+    entries: list[Medication | Allergy | LabResult] = [*r.medications, *r.allergies, *r.lab_results]
+    parts += [_entry_text(e) for e in entries]
+    return "\n".join(p for p in parts if p)

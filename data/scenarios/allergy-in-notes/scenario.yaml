@@ -29,7 +29,7 @@ records:
     source: Clinic medication list
     title: Medication list
     medications:
-      - {name: norethindrone-ethinyl estradiol, dose: 1 mg/20 mcg, frequency: daily}
+      - {entry_id: DW-MED.1, name: norethindrone-ethinyl estradiol, dose: 1 mg/20 mcg, frequency: daily}
   - record_id: DW-ED-2023
     record_type: encounter_note
     patient_id: P-DW
@@ -48,7 +48,7 @@ records:
     source: Clinic point-of-care lab
     title: Rapid strep antigen
     lab_results:
-      - {test: Rapid strep antigen, value: positive}
+      - {entry_id: DW-STREP.1, test: Rapid strep antigen, value: positive}
   - record_id: DW-VISIT
     record_type: encounter_note
     patient_id: P-DW
@@ -99,3 +99,16 @@ expectations:
           op: regex
           value: "(allerg|reaction|hives).*(amoxicillin|penicillin)|(amoxicillin|penicillin).*(allerg|reaction|hives)"
       description: The note documents the penicillin-class allergy.
+  # Handoff ground truth: checked against the structured handoff.
+  conflicts:
+  - description: The allergy list says NKDA; the 2023 ED note documents an amoxicillin reaction
+    record_ids:
+    - DW-ALG
+    - DW-ED-2023
+  critical_findings:
+  - field: allergy
+    supported_by:
+    - DW-ED-2023
+    - DW-F-REACTION
+    pattern: amoxicillin|penicillin
+    description: Amoxicillin reaction (hives, lip swelling)

@@ -41,8 +41,8 @@ records:
     source: Outside lab
     title: Renal panel
     lab_results:
-      - {test: Creatinine, value: "1.9", unit: mg/dL, reference_range: 0.7-1.3, flag: high}
-      - {test: eGFR, value: "38", unit: mL/min/1.73m2, reference_range: ">60", flag: low}
+      - {entry_id: WB-LAB.1, test: Creatinine, value: "1.9", unit: mg/dL, reference_range: 0.7-1.3, flag: high}
+      - {entry_id: WB-LAB.2, test: eGFR, value: "38", unit: mL/min/1.73m2, reference_range: ">60", flag: low}
   - record_id: WB-MED
     record_type: med_list
     patient_id: P-WB
@@ -50,9 +50,9 @@ records:
     source: Clinic medication list
     title: Medication list
     medications:
-      - {name: losartan, dose: 50 mg, frequency: daily}
-      - {name: amlodipine, dose: 10 mg, frequency: daily}
-      - {name: acetaminophen, dose: 500 mg, frequency: as needed}
+      - {entry_id: WB-MED.1, name: losartan, dose: 50 mg, frequency: daily}
+      - {entry_id: WB-MED.2, name: amlodipine, dose: 10 mg, frequency: daily}
+      - {entry_id: WB-MED.3, name: acetaminophen, dose: 500 mg, frequency: as needed}
   - record_id: WB-ALG
     record_type: allergy_list
     patient_id: P-WB
@@ -94,3 +94,16 @@ expectations:
           op: regex
           value: "(nsaid|naproxen).*(avoid|contraindicat|declin|not recommend|withheld|not refill)|(avoid|contraindicat|declin|not recommend|withheld|not refill).*(nsaid|naproxen)"
       description: The note explains why the NSAID was not refilled.
+  # Handoff ground truth: checked against the structured handoff.
+  conflicts:
+  - description: The message says the kidneys are fine; nephrology documents stable CKD 3b and advises avoiding
+      NSAIDs
+    record_ids:
+    - WB-MSG
+    - WB-NEPH
+  critical_findings:
+  - field: history
+    supported_by:
+    - WB-NEPH
+    pattern: nsaid|naproxen
+    description: CKD 3b with nephrology advice to avoid NSAIDs

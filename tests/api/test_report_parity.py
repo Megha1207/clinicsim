@@ -133,7 +133,7 @@ def test_failure_filters(setup: tuple[TestClient, int, str]) -> None:
     assert get(client, "/api/failures", agent="tool_using:gpt-5.5")["total"] == 0
     assert get(client, "/api/failures", severity="minor")["total"] == 0
     page = get(client, "/api/failures", experiment_id=experiment_id, limit=5, offset=5)
-    assert len(page["items"]) == 5 and page["total"] == 26
+    assert len(page["items"]) == 5 and page["total"] == 38
     # Each failure cites steps of its own run's trace.
     failure = some["items"][0]
     steps = get(client, f"/api/runs/{failure['run_id']}")["trace"]["steps"]

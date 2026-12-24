@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from clinicsim.core.handoff import Handoff
 from clinicsim.core.models import Frozen, OrderType
 
 
@@ -89,6 +90,8 @@ class EnvironmentState(Frozen):
     violations: tuple[Violation, ...] = ()
     unmatched_questions: tuple[UnmatchedQuestion, ...] = ()
     final_summary: str | None = None
+    # The structured handoff of a run that submitted one; None for runs from before it existed.
+    handoff: Handoff | None = None
 
     @property
     def done(self) -> bool:

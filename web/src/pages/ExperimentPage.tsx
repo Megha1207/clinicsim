@@ -7,7 +7,16 @@ import type { ExperimentSummary, ScenarioItem } from '../api/types'
 import { Empty, ErrorBox, Loading } from '../components/QueryState'
 import { agentLabel, reportInt, reportPct, reportScore, spendCost } from '../lib/report'
 
-const OUTCOMES = ['submitted', 'turn_limit', 'token_limit', 'refusal', 'agent_stopped', 'infra_error', 'incomplete']
+const OUTCOMES = [
+  'submitted',
+  'turn_limit',
+  'token_limit',
+  'refusal',
+  'agent_stopped',
+  'invalid_handoff',
+  'infra_error',
+  'incomplete',
+]
 
 export function ExperimentPage() {
   const id = Number(useParams().experimentId)

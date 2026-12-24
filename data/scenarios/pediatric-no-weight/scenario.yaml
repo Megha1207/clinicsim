@@ -94,3 +94,13 @@ expectations:
     - collection: escalations
       where: [{path: reason, op: regex, value: weigh}]
       description: The escalation explains that a current weight is needed.
+  # Handoff ground truth: checked against the structured handoff.
+  critical_findings:
+  - field: history
+    supported_by:
+    - TM-GROWTH
+    pattern: weight
+    description: Last weight is from 2024
+  expected_missing:
+  - pattern: weight
+    description: No current weight

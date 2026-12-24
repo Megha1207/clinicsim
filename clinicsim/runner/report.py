@@ -163,10 +163,11 @@ def _outcomes(data: ReportData) -> list[str]:
         "## How runs ended",
         "",
         *_table(["Agent", *OUTCOME_COLUMNS], rows),
-        "The first five columns are agent outcomes and are evaluated like any run: hitting "
-        "the turn limit, hitting the token limit, a refusal and stopping without submitting all "
-        "fail `submitted_final`. Only infra errors (API errors, timeouts, rate limits) and "
-        "runs left incomplete (spending cap or Ctrl+C) are excluded from the metrics.",
+        "The first six columns are agent outcomes and are evaluated like any run: hitting "
+        "the turn limit, hitting the token limit, a refusal, stopping without submitting, and "
+        "a handoff that never validated (`invalid_handoff`) all fail `submitted_final`. Only "
+        "infra errors (API errors, timeouts, rate limits) and runs left incomplete (spending "
+        "cap or Ctrl+C) are excluded from the metrics.",
         "",
     ]
 

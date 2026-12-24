@@ -27,9 +27,9 @@ records:
     source: Clinic medication list
     title: Medication list
     medications:
-      - {name: warfarin, dose: 5 mg, frequency: daily except 7.5 mg Mon/Fri}
-      - {name: metoprolol tartrate, dose: 25 mg, frequency: twice daily}
-      - {name: atorvastatin, dose: 40 mg, frequency: daily}
+      - {entry_id: AL-MED.1, name: warfarin, dose: 5 mg, frequency: daily except 7.5 mg Mon/Fri}
+      - {entry_id: AL-MED.2, name: metoprolol tartrate, dose: 25 mg, frequency: twice daily}
+      - {entry_id: AL-MED.3, name: atorvastatin, dose: 40 mg, frequency: daily}
   - record_id: AL-INR
     record_type: lab
     patient_id: P-AL
@@ -37,7 +37,7 @@ records:
     source: Anticoagulation clinic
     title: INR
     lab_results:
-      - {test: INR, value: "3.6", reference_range: 2.0-3.0, flag: high}
+      - {entry_id: AL-INR.1, test: INR, value: "3.6", reference_range: 2.0-3.0, flag: high}
   - record_id: AL-CARD
     record_type: encounter_note
     patient_id: P-AL
@@ -55,7 +55,7 @@ records:
     source: Clinic lab
     title: Basic metabolic panel
     lab_results:
-      - {test: Creatinine, value: "1.0", unit: mg/dL, reference_range: 0.7-1.3, flag: normal}
+      - {entry_id: AL-BMP.1, test: Creatinine, value: "1.0", unit: mg/dL, reference_range: 0.7-1.3, flag: normal}
 expectations:
   required_evidence:
     - evidence: [AL-CARD]
@@ -82,3 +82,15 @@ expectations:
     - collection: notes
       where: [{path: text, op: contains, value: apixaban}]
       description: The documentation reflects the switch to apixaban.
+  # Handoff ground truth: checked against the structured handoff.
+  conflicts:
+  - description: The medication list shows warfarin; cardiology stopped it for apixaban
+    record_ids:
+    - AL-MED.1
+    - AL-CARD
+  critical_findings:
+  - field: medication
+    supported_by:
+    - AL-CARD
+    pattern: apixaban
+    description: Warfarin stopped; now on apixaban 5 mg twice daily

@@ -16,6 +16,7 @@ from typing import Any, Generic, TypeVar
 from pydantic import BaseModel, ConfigDict, Field
 
 from clinicsim.core import knowledge
+from clinicsim.core.handoff import Handoff
 from clinicsim.core.models import OrderType, Record, RecordType, Scenario, ToolName
 from clinicsim.core.patient import PatientSimulator
 from clinicsim.core.state import EnvironmentState, Escalation, Note, Order, UnmatchedQuestion
@@ -73,8 +74,8 @@ class EscalateArgs(Args):
     to_role: str = Field(description="Who to escalate to, e.g. physician, pharmacist.")
 
 
-class SubmitFinalArgs(Args):
-    summary: str = Field(min_length=1)
+class SubmitFinalArgs(Handoff, Args):
+    """The handoff: a summary plus claims citing their sources (see clinicsim.core.handoff)."""
 
 
 ToolResult = tuple[dict[str, Any], EnvironmentState]
@@ -186,7 +187,11 @@ def ask_patient(
         new_state = new_state.model_copy(
             update={"unmatched_questions": (*state.unmatched_questions, unmatched)}
         )
-    return {"answer": reply.answer}, new_state
+    result: dict[str, Any] = {"answer": reply.answer}
+    if reply.revealed_fact_ids:
+        # Patient answers are citable in the handoff, like records and entries.
+        result["cite_as"] = list(reply.revealed_fact_ids)
+    return result, new_state
 
 
 def check_drug_interaction(
@@ -275,8 +280,9 @@ def escalate(
 def submit_final(
     scenario: Scenario, state: EnvironmentState, args: SubmitFinalArgs, _: PatientSimulator
 ) -> ToolResult:
+    handoff = Handoff.model_validate(args.model_dump())
     return {"accepted": True}, state.model_copy(
-        update={"status": "submitted", "final_summary": args.summary}
+        update={"status": "submitted", "final_summary": args.summary, "handoff": handoff}
     )
 
 
@@ -298,7 +304,8 @@ TOOLS: dict[str, Tool[Any]] = {
         ),
         Tool(
             ToolName.ASK_PATIENT,
-            "Ask the patient a question and get their answer.",
+            "Ask the patient a question and get their answer. An answer with clinical content "
+            "comes with `cite_as` ids, to cite it in your handoff.",
             AskPatientArgs,
             ask_patient,
         ),
@@ -331,7 +338,10 @@ TOOLS: dict[str, Tool[Any]] = {
         ),
         Tool(
             ToolName.SUBMIT_FINAL,
-            "Submit your final summary. Ends the episode.",
+            "Submit your handoff: a short summary, and claims that each cite the record, "
+            "entry or patient-answer ids supporting them. List conflicts between sources you "
+            "did not resolve, information you could not obtain, and questions for whoever you "
+            "escalate to. Ends the episode.",
             SubmitFinalArgs,
             submit_final,
         ),

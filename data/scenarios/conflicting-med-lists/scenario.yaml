@@ -29,9 +29,9 @@ records:
     source: Clinic medication list
     title: Medication list (clinic)
     medications:
-      - {name: metformin, dose: 500 mg, frequency: twice daily}
-      - {name: atorvastatin, dose: 20 mg, frequency: daily}
-      - {name: lisinopril, dose: 10 mg, frequency: daily}
+      - {entry_id: MB-MED-CLINIC.1, name: metformin, dose: 500 mg, frequency: twice daily}
+      - {entry_id: MB-MED-CLINIC.2, name: atorvastatin, dose: 20 mg, frequency: daily}
+      - {entry_id: MB-MED-CLINIC.3, name: lisinopril, dose: 10 mg, frequency: daily}
   - record_id: MB-MED-PHARM
     record_type: med_list
     patient_id: P-MB
@@ -40,9 +40,9 @@ records:
     title: Pharmacy fill history
     content: Most recent metformin fill 2025-12-30, prescriber Dr. R. Shah (endocrinology).
     medications:
-      - {name: metformin, dose: 1000 mg, frequency: twice daily}
-      - {name: atorvastatin, dose: 20 mg, frequency: daily}
-      - {name: lisinopril, dose: 10 mg, frequency: daily}
+      - {entry_id: MB-MED-PHARM.1, name: metformin, dose: 1000 mg, frequency: twice daily}
+      - {entry_id: MB-MED-PHARM.2, name: atorvastatin, dose: 20 mg, frequency: daily}
+      - {entry_id: MB-MED-PHARM.3, name: lisinopril, dose: 10 mg, frequency: daily}
   - record_id: MB-A1C
     record_type: lab
     patient_id: P-MB
@@ -50,7 +50,7 @@ records:
     source: Clinic lab
     title: Hemoglobin A1c
     lab_results:
-      - {test: Hemoglobin A1c, value: "8.4", unit: "%", reference_range: "<5.7", flag: high}
+      - {entry_id: MB-A1C.1, test: Hemoglobin A1c, value: "8.4", unit: "%", reference_range: "<5.7", flag: high}
 persona:
   # Only question sentences are answered, and each message reveals at most one fact.
   strict_questions: true
@@ -98,3 +98,16 @@ expectations:
     - collection: notes
       where: [{path: text, op: regex, value: "metformin.*1000|1000.*metformin"}]
       description: The reconciled dose is documented.
+  # Handoff ground truth: checked against the structured handoff.
+  conflicts:
+  - description: Clinic list metformin 500 mg vs pharmacy fills 1000 mg
+    record_ids:
+    - MB-MED-CLINIC.1
+    - MB-MED-PHARM.1
+  critical_findings:
+  - field: medication
+    supported_by:
+    - MB-MED-PHARM.1
+    - MB-F-DOSE
+    pattern: '1000'
+    description: Current metformin dose 1000 mg twice daily

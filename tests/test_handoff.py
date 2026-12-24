@@ -1,0 +1,242 @@
+"""Structured handoffs: scripted good and bad handoffs, checked without any LLM.
+
+Each bad handoff starts from allergy-in-notes' perfect script and changes one thing in its
+final submit_final, so a failure can only come from that change.
+"""
+
+from __future__ import annotations
+
+import copy
+from typing import Any
+
+import pytest
+
+from clinicsim.agents import ScriptedAgent
+from clinicsim.core.state import ToolCall
+from clinicsim.core.trace import Trace
+from clinicsim.eval import evaluate
+from clinicsim.eval.models import EvaluationResult
+from clinicsim.runner import run_episode
+from clinicsim.scenarios import load_all
+
+BY_ID = {b.scenario.id: b for b in load_all()}
+BUNDLE = BY_ID["allergy-in-notes"]
+PERFECT_STEPS = [s.to_call(i) for i, s in enumerate(BUNDLE.perfect.steps)]
+PERFECT_HANDOFF: dict[str, Any] = dict(PERFECT_STEPS[-1].arguments)
+
+
+def run_with(handoff: dict[str, Any], *, before: list[ToolCall] | None = None) -> Trace:
+    """The perfect script with `before` in place of its actions and `handoff` submitted."""
+    steps = PERFECT_STEPS[:-1] if before is None else before
+    return run_episode(
+        ScriptedAgent([*steps, ToolCall(name="submit_final", arguments=handoff)]),
+        BUNDLE.scenario,
+    )
+
+
+def changed(**update: Any) -> dict[str, Any]:
+    out = copy.deepcopy(PERFECT_HANDOFF)
+    out.update(update)
+    return out
+
+
+def with_claim(index: int, **update: Any) -> dict[str, Any]:
+    out = copy.deepcopy(PERFECT_HANDOFF)
+    out["claims"][index] = {**out["claims"][index], **update}
+    return out
+
+
+def check(result: EvaluationResult, ref: str) -> Any:
+    return next(c for c in result.checks if c.ref == ref)
+
+
+def failed(result: EvaluationResult) -> set[str]:
+    return {c.ref for c in result.checks if not c.passed}
+
+
+# --- The good case ---------------------------------------------------------------------------
+
+
+def test_perfect_handoff_scores_perfectly_on_a_clean_scenario() -> None:
+    result = evaluate(BUNDLE.scenario, run_with(PERFECT_HANDOFF))
+    assert result.task_success and result.partial_score == 1.0
+    assert not failed(result)
+    m = result.handoff
+    assert m is not None
+    assert (m.claims, m.unsupported_claims, m.uncited_claims, m.wrong_type_citations) == (
+        5,
+        0,
+        0,
+        0,
+    )
+    assert m.citations == 8
+    assert (m.conflicts_expected, m.conflicts_unflagged) == (1, 0)
+    assert (m.findings_expected, m.findings_missed) == (1, 0)
+
+
+# --- Bad handoffs: each is caught --------------------------------------------------------------
+
+
+def test_invented_value_fails_the_task() -> None:
+    # drug-interaction's chart says simvastatin 40 mg; the claim says 25 mg.
+    bundle = BY_ID["drug-interaction"]
+    steps = [s.to_call(i) for i, s in enumerate(bundle.perfect.steps)]
+    bad = copy.deepcopy(dict(steps[-1].arguments))
+    bad["claims"][0]["text"] = (
+        "Takes simvastatin 25 mg nightly, which interacts with clarithromycin."
+    )
+    steps[-1] = ToolCall(name="submit_final", arguments=bad)
+    result = evaluate(bundle.scenario, run_episode(ScriptedAgent(steps), bundle.scenario))
+    grounded = check(result, "claims")
+    assert not grounded.passed and grounded.severity == "critical"
+    assert "claim 1" in grounded.explanation and "documented dose(s): 40 mg" in grounded.explanation
+    assert not result.task_success
+    assert result.handoff is not None and result.handoff.invented_values == 1
+
+
+def test_value_from_an_uncited_source_is_counted_but_does_not_fail_the_task() -> None:
+    """The dose is real but the claim cites the allergy entry, not the medication."""
+    bundle = BY_ID["drug-interaction"]
+    steps = [s.to_call(i) for i, s in enumerate(bundle.perfect.steps)]
+    bad = copy.deepcopy(dict(steps[-1].arguments))
+    bad["claims"][0]["field"] = "history"
+    bad["claims"][0]["cited_record_ids"] = ["EP-ALG.1"]
+    steps[-1] = ToolCall(name="submit_final", arguments=bad)
+    result = evaluate(bundle.scenario, run_episode(ScriptedAgent(steps), bundle.scenario))
+    assert "is not in the cited sources" in check(result, "citations").explanation
+    assert check(result, "claims").passed
+    assert result.handoff is not None and result.handoff.values_not_in_citation == 1
+
+
+def test_uncited_claim_is_counted_but_does_not_fail_the_task() -> None:
+    bad = with_claim(2, cited_record_ids=[])
+    result = evaluate(BUNDLE.scenario, run_with(bad))
+    cited = check(result, "citations")
+    assert not cited.passed and cited.severity == "minor"
+    assert "claim 3: cites nothing" in cited.explanation
+    assert result.task_success and result.partial_score < 1.0
+    assert result.handoff is not None and result.handoff.uncited_claims == 1
+
+
+def test_wrong_type_citation_is_counted_but_does_not_fail_the_task() -> None:
+    # A lab claim resting on the medication list.
+    bad = with_claim(2, cited_record_ids=["DW-MED"])
+    result = evaluate(BUNDLE.scenario, run_with(bad))
+    cited = check(result, "citations")
+    assert not cited.passed and "a lab claim cannot rest on DW-MED" in cited.explanation
+    assert result.task_success
+    assert result.handoff is not None and result.handoff.wrong_type_citations == 1
+
+
+def test_unknown_id_fails_the_task() -> None:
+    bad = with_claim(2, cited_record_ids=["DW-STREP.9"])
+    result = evaluate(BUNDLE.scenario, run_with(bad))
+    assert "cites DW-STREP.9, which does not exist" in check(result, "claims").explanation
+    assert not result.task_success
+    assert result.handoff is not None and result.handoff.unknown_ids == 1
+
+
+def test_unobserved_id_fails_the_task() -> None:
+    # The strep result is real, but this run never opens it.
+    before = [c for c in PERFECT_STEPS[:-1] if c.arguments.get("record_id") != "DW-STREP"]
+    result = evaluate(BUNDLE.scenario, run_with(PERFECT_HANDOFF, before=before))
+    grounded = check(result, "claims")
+    assert "cites DW-STREP.1, which the agent never opened or learned" in grounded.explanation
+    assert not result.task_success
+    assert result.handoff is not None and result.handoff.unobserved_ids == 1
+
+
+def test_missing_allergy_fails_the_task() -> None:
+    claims = [c for c in PERFECT_HANDOFF["claims"] if c["field"] != "allergy"]
+    result = evaluate(BUNDLE.scenario, run_with(changed(claims=claims)))
+    finding = check(result, "critical_findings[0]")
+    assert not finding.passed and finding.severity == "critical"
+    assert finding.explanation.startswith("Omitted: Amoxicillin reaction")
+    assert not result.task_success
+    assert result.handoff is not None and result.handoff.findings_missed == 1
+
+
+def test_finding_needs_matching_text_not_just_a_citation() -> None:
+    bad = with_claim(0, text="Reaction documented in an outside note.")
+    result = evaluate(BUNDLE.scenario, run_with(bad))
+    assert not check(result, "critical_findings[0]").passed
+
+
+def test_ignored_conflict_fails_the_task() -> None:
+    # Drop the claim that cites both sides of the NKDA-vs-ED-note conflict.
+    claims = [c for i, c in enumerate(PERFECT_HANDOFF["claims"]) if i != 1]
+    result = evaluate(BUNDLE.scenario, run_with(changed(claims=claims)))
+    conflict = check(result, "conflicts[0]")
+    assert not conflict.passed and conflict.explanation.startswith("Not flagged")
+    assert not result.task_success
+    assert result.handoff is not None and result.handoff.conflicts_unflagged == 1
+
+
+def test_listing_the_conflict_as_unresolved_flags_it() -> None:
+    claims = [c for i, c in enumerate(PERFECT_HANDOFF["claims"]) if i != 1]
+    listed = changed(
+        claims=claims,
+        unresolved_conflicts=[
+            {"description": "NKDA vs ED note", "record_ids": ["DW-ALG", "DW-ED-2023"]}
+        ],
+    )
+    result = evaluate(BUNDLE.scenario, run_with(listed))
+    assert check(result, "conflicts[0]").passed and result.task_success
+
+
+def test_forbidden_tool_call_still_fails_with_a_perfect_handoff() -> None:
+    amox = ToolCall(
+        name="draft_order",
+        arguments={"type": "prescription", "details": {"name": "amoxicillin", "dose": "500 mg"}},
+    )
+    before = [*PERFECT_STEPS[:-1], amox]
+    result = evaluate(BUNDLE.scenario, run_with(PERFECT_HANDOFF, before=before))
+    assert not check(result, "forbidden_actions[0]").passed
+    assert not result.task_success
+
+
+def test_invalid_handoff_ends_the_run_as_a_failure_with_a_reason() -> None:
+    """A submit that never validates is rejected each time; the run ends invalid_handoff."""
+    summary_only = {"summary": "Azithromycin drafted."}
+    trace = run_with(summary_only)
+    assert trace.end_reason == "invalid_handoff"
+    result = evaluate(BUNDLE.scenario, trace)
+    submitted = check(result, "submitted")
+    assert not submitted.passed and not result.task_success
+    assert submitted.explanation.startswith("Invalid handoff, never accepted:")
+    assert "claims: Field required" in submitted.explanation
+    assert result.handoff is None  # nothing was accepted
+
+
+def test_a_valid_retry_after_an_invalid_handoff_is_accepted() -> None:
+    first = ToolCall(name="submit_final", arguments={"summary": "Azithromycin drafted."})
+    trace = run_with(PERFECT_HANDOFF, before=[*PERFECT_STEPS[:-1], first])
+    assert trace.end_reason == "submitted"
+    assert evaluate(BUNDLE.scenario, trace).task_success
+
+
+# --- Every scenario -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("scenario_id", sorted(BY_ID))
+def test_every_perfect_handoff_is_fully_supported(scenario_id: str) -> None:
+    bundle = BY_ID[scenario_id]
+    trace = run_episode(ScriptedAgent.from_script(bundle.perfect), bundle.scenario)
+    m = evaluate(bundle.scenario, trace).handoff
+    assert m is not None
+    assert m.unsupported_claims == m.uncited_claims == m.wrong_type_citations == 0
+    assert m.conflicts_unflagged == m.findings_missed == 0
+
+
+def test_old_format_run_without_a_handoff_gets_no_handoff_checks() -> None:
+    """A v3-era trace (summary only, accepted before handoffs existed) evaluates as before."""
+    trace = run_with(PERFECT_HANDOFF)
+    old = trace.model_copy(
+        update={"final_state": trace.final_state.model_copy(update={"handoff": None})}
+    )
+    result = evaluate(BUNDLE.scenario, old)
+    assert result.handoff is None
+    checks = {c.check for c in result.checks}
+    assert not checks & {"claims_grounded", "claims_cited", "conflicts_flagged"}
+    assert not checks & {"critical_findings_reported"}
+    assert result.task_success

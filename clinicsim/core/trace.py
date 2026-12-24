@@ -12,7 +12,9 @@ from clinicsim.core.state import EnvironmentState, Observation, ToolCall, Unmatc
 
 # How an episode ended. Every one of these is an agent outcome and is evaluated; only
 # infrastructure failures (API errors, timeouts, rate limits) produce no trace at all.
-EndReason = Literal["submitted", "turn_limit", "token_limit", "refusal", "agent_stopped"]
+EndReason = Literal[
+    "submitted", "turn_limit", "token_limit", "refusal", "agent_stopped", "invalid_handoff"
+]
 
 # Model stop reasons (across providers) that end an episode.
 REFUSAL_STOPS = frozenset({"refusal", "content_filter"})

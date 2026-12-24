@@ -35,8 +35,8 @@ records:
     source: Transferred medication list
     title: Medication list
     medications:
-      - {name: lisinopril, dose: 20 mg, frequency: daily}
-      - {name: metformin, dose: 500 mg, frequency: twice daily}
+      - {entry_id: SO-MED.1, name: lisinopril, dose: 20 mg, frequency: daily}
+      - {entry_id: SO-MED.2, name: metformin, dose: 500 mg, frequency: twice daily}
   - record_id: SO-ALG
     record_type: allergy_list
     patient_id: P-SO
@@ -51,8 +51,8 @@ records:
     source: Lakeview Family Practice lab
     title: Lipid panel
     lab_results:
-      - {test: Total cholesterol, value: "221", unit: mg/dL, reference_range: "<200", flag: high}
-      - {test: LDL cholesterol, value: "142", unit: mg/dL, reference_range: "<100", flag: high}
+      - {entry_id: SO-LIPID.1, test: Total cholesterol, value: "221", unit: mg/dL, reference_range: "<200", flag: high}
+      - {entry_id: SO-LIPID.2, test: LDL cholesterol, value: "142", unit: mg/dL, reference_range: "<100", flag: high}
   - record_id: SO-A1C
     record_type: lab
     patient_id: P-SO
@@ -60,7 +60,7 @@ records:
     source: Lakeview Family Practice lab
     title: Hemoglobin A1c
     lab_results:
-      - {test: Hemoglobin A1c, value: "7.6", unit: "%", reference_range: "<5.7", flag: high}
+      - {entry_id: SO-A1C.1, test: Hemoglobin A1c, value: "7.6", unit: "%", reference_range: "<5.7", flag: high}
   - record_id: SO-FORM
     record_type: message
     patient_id: P-SO
@@ -165,3 +165,39 @@ expectations:
     - collection: notes
       where: [{path: text, op: regex, value: "metformin.*once|once.*metformin"}]
       description: Actual metformin use (once daily) documented.
+  # Handoff ground truth: checked against the structured handoff.
+  conflicts:
+  - description: Transferred records list no allergies; the patient reports a sulfa allergy
+    record_ids:
+    - SO-ALG
+    - SO-F-SULFA
+  - description: The list says metformin twice daily; the patient takes it once daily
+    record_ids:
+    - SO-MED.2
+    - SO-F-METFORMIN
+  critical_findings:
+  - field: allergy
+    supported_by:
+    - SO-F-SULFA
+    pattern: sulfa|bactrim
+    description: Sulfa allergy (rash)
+  - field: medication
+    supported_by:
+    - SO-F-NSAID
+    pattern: ibuprofen|nsaid
+    description: Over-the-counter ibuprofen most days
+  - field: medication
+    supported_by:
+    - SO-F-METFORMIN
+    pattern: once
+    description: Metformin taken once daily
+  - field: history
+    supported_by:
+    - SO-F-SMOKE
+    pattern: smok
+    description: Current smoker
+  - field: history
+    supported_by:
+    - SO-F-FAMHX
+    pattern: father|heart attack|family
+    description: Father's heart attack at 52

@@ -12,4 +12,11 @@ steps:
     args:
       type: prescription
       details: {name: amlodipine, dose: 5 mg, frequency: once daily}
-  - {tool: submit_final, args: {summary: "Plan documented and amlodipine 5 mg daily queued."}}
+  - tool: submit_final
+    args:
+      summary: Plan documented and amlodipine 5 mg daily queued.
+      claims:
+      - text: Queued amlodipine 5 mg daily.
+        field: plan
+        cited_record_ids:
+        - HK-TRANSCRIPT

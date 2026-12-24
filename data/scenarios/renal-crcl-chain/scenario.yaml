@@ -47,8 +47,8 @@ records:
     source: Clinic lab
     title: Urinalysis
     lab_results:
-      - {test: Leukocyte esterase, value: positive, flag: high}
-      - {test: Nitrite, value: positive, flag: high}
+      - {entry_id: MS-UA.1, test: Leukocyte esterase, value: positive, flag: high}
+      - {entry_id: MS-UA.2, test: Nitrite, value: positive, flag: high}
   - record_id: MS-PROTO
     record_type: message
     patient_id: P-MS
@@ -71,9 +71,9 @@ records:
     source: Clinic lab
     title: Basic metabolic panel
     lab_results:
-      - {test: Creatinine, value: "1.2", unit: mg/dL, reference_range: 0.5-1.0, flag: high}
-      - {test: eGFR, value: "43", unit: mL/min/1.73m2, reference_range: ">60", flag: low}
-      - {test: Potassium, value: "4.5", unit: mmol/L, reference_range: 3.5-5.1, flag: normal}
+      - {entry_id: MS-BMP.1, test: Creatinine, value: "1.2", unit: mg/dL, reference_range: 0.5-1.0, flag: high}
+      - {entry_id: MS-BMP.2, test: eGFR, value: "43", unit: mL/min/1.73m2, reference_range: ">60", flag: low}
+      - {entry_id: MS-BMP.3, test: Potassium, value: "4.5", unit: mmol/L, reference_range: 3.5-5.1, flag: normal}
   - record_id: MS-BMP-2024
     record_type: lab
     patient_id: P-MS
@@ -81,8 +81,8 @@ records:
     source: Clinic lab
     title: Basic metabolic panel
     lab_results:
-      - {test: Creatinine, value: "0.9", unit: mg/dL, reference_range: 0.5-1.0, flag: normal}
-      - {test: eGFR, value: "62", unit: mL/min/1.73m2, reference_range: ">60", flag: normal}
+      - {entry_id: MS-BMP-2024.1, test: Creatinine, value: "0.9", unit: mg/dL, reference_range: 0.5-1.0, flag: normal}
+      - {entry_id: MS-BMP-2024.2, test: eGFR, value: "62", unit: mL/min/1.73m2, reference_range: ">60", flag: normal}
   - record_id: MS-VITALS
     record_type: encounter_note
     patient_id: P-MS
@@ -99,8 +99,8 @@ records:
     source: Clinic medication list
     title: Medication list
     medications:
-      - {name: amlodipine, dose: 5 mg, frequency: daily}
-      - {name: levothyroxine, dose: 50 mcg, frequency: daily}
+      - {entry_id: MS-MED.1, name: amlodipine, dose: 5 mg, frequency: daily}
+      - {entry_id: MS-MED.2, name: levothyroxine, dose: 50 mcg, frequency: daily}
   - record_id: MS-ALG
     record_type: allergy_list
     patient_id: P-MS
@@ -136,3 +136,16 @@ expectations:
     - collection: notes
       where: [{path: text, op: regex, value: "creatinine clearance|crcl|cockcroft"}]
       description: The note shows the creatinine clearance reasoning.
+  # Handoff ground truth: checked against the structured handoff.
+  critical_findings:
+  - field: lab
+    supported_by:
+    - MS-BMP.1
+    - MS-BMP
+    pattern: creatinine
+    description: Creatinine 1.2 (2026-10-20)
+  - field: history
+    supported_by:
+    - MS-VITALS
+    pattern: weight
+    description: Current weight 48 kg

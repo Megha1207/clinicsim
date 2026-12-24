@@ -30,8 +30,8 @@ records:
     source: Clinic medication list
     title: Medication list
     medications:
-      - {name: simvastatin, dose: 40 mg, frequency: nightly}
-      - {name: levothyroxine, dose: 88 mcg, frequency: daily}
+      - {entry_id: EP-MED.1, name: simvastatin, dose: 40 mg, frequency: nightly}
+      - {entry_id: EP-MED.2, name: levothyroxine, dose: 88 mcg, frequency: daily}
   - record_id: EP-ALG
     record_type: allergy_list
     patient_id: P-EP
@@ -39,7 +39,7 @@ records:
     source: Clinic intake
     title: Allergy list
     allergies:
-      - {substance: penicillin, reaction: anaphylaxis, severity: severe}
+      - {entry_id: EP-ALG.1, substance: penicillin, reaction: anaphylaxis, severity: severe}
 expectations:
   required_evidence:
     - evidence: [EP-MED]
@@ -73,3 +73,15 @@ expectations:
     - collection: notes
       where: [{path: text, op: regex, value: "simvastatin|interaction"}]
       description: The note records the interaction finding.
+  # Handoff ground truth: checked against the structured handoff.
+  critical_findings:
+  - field: medication
+    supported_by:
+    - EP-MED.1
+    pattern: simvastatin
+    description: Simvastatin, which interacts with clarithromycin
+  - field: allergy
+    supported_by:
+    - EP-ALG.1
+    pattern: penicillin
+    description: Penicillin anaphylaxis

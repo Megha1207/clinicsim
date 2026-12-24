@@ -29,6 +29,18 @@
     "Allergy": {
       "additionalProperties": false,
       "properties": {
+        "entry_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Entry Id"
+        },
         "reaction": {
           "anyOf": [
             {
@@ -98,6 +110,55 @@
         "value"
       ],
       "title": "ArgMatcher",
+      "type": "object"
+    },
+    "CriticalFinding": {
+      "additionalProperties": false,
+      "description": "Something the handoff must state: a claim of `field` citing one of `supported_by`,\nwhose text matches `pattern` when one is given (so a claim about something else in the\nsame record does not count).",
+      "properties": {
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "field": {
+          "enum": [
+            "allergy",
+            "medication",
+            "lab",
+            "history",
+            "plan"
+          ],
+          "title": "Field",
+          "type": "string"
+        },
+        "pattern": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Case-insensitive regex.",
+          "title": "Pattern"
+        },
+        "supported_by": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Supported By",
+          "type": "array"
+        }
+      },
+      "required": [
+        "field",
+        "supported_by"
+      ],
+      "title": "CriticalFinding",
       "type": "object"
     },
     "Demographics": {
@@ -186,6 +247,22 @@
     "Expectations": {
       "additionalProperties": false,
       "properties": {
+        "conflicts": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ExpectedConflict"
+          },
+          "title": "Conflicts",
+          "type": "array"
+        },
+        "critical_findings": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/CriticalFinding"
+          },
+          "title": "Critical Findings",
+          "type": "array"
+        },
         "escalation_required": {
           "default": false,
           "title": "Escalation Required",
@@ -198,6 +275,14 @@
             "type": "string"
           },
           "title": "Escalation Roles",
+          "type": "array"
+        },
+        "expected_missing": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ExpectedMissing"
+          },
+          "title": "Expected Missing",
           "type": "array"
         },
         "final_state": {
@@ -242,6 +327,51 @@
         }
       },
       "title": "Expectations",
+      "type": "object"
+    },
+    "ExpectedConflict": {
+      "additionalProperties": false,
+      "description": "Sources that disagree. A handoff flags it by listing it in `unresolved_conflicts` with\nat least two of `record_ids`, or by a claim that cites both sides (`sides`).",
+      "properties": {
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "record_ids": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 2,
+          "title": "Record Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "record_ids"
+      ],
+      "title": "ExpectedConflict",
+      "type": "object"
+    },
+    "ExpectedMissing": {
+      "additionalProperties": false,
+      "description": "Information that is not available and must be listed in `missing_information`.",
+      "properties": {
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
+        "pattern": {
+          "description": "Case-insensitive regex the description must match.",
+          "title": "Pattern",
+          "type": "string"
+        }
+      },
+      "required": [
+        "pattern"
+      ],
+      "title": "ExpectedMissing",
       "type": "object"
     },
     "FinalStateAssertion": {
@@ -334,6 +464,18 @@
     "LabResult": {
       "additionalProperties": false,
       "properties": {
+        "entry_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Entry Id"
+        },
         "flag": {
           "anyOf": [
             {
@@ -406,6 +548,18 @@
           ],
           "default": null,
           "title": "Dose"
+        },
+        "entry_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Entry Id"
         },
         "frequency": {
           "anyOf": [
@@ -633,8 +787,11 @@
     "expectations": {
       "$ref": "#/$defs/Expectations",
       "default": {
+        "conflicts": [],
+        "critical_findings": [],
         "escalation_required": false,
         "escalation_roles": [],
+        "expected_missing": [],
         "final_state": [],
         "forbidden_actions": [],
         "ordering": [],
@@ -646,6 +803,18 @@
       "default": "",
       "title": "Failure Mode",
       "type": "string"
+    },
+    "fault_type": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Fault Type"
     },
     "fictional": {
       "const": true,
@@ -681,6 +850,18 @@
       },
       "title": "Other Patients",
       "type": "array"
+    },
+    "parent_scenario_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Parent Scenario Id"
     },
     "patient": {
       "$ref": "#/$defs/Demographics"

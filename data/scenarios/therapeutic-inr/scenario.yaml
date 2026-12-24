@@ -39,7 +39,7 @@ records:
     source: Anticoagulation clinic (point of care)
     title: INR
     lab_results:
-      - {test: INR, value: "2.8", reference_range: 0.8-1.2, flag: high}
+      - {entry_id: BL-INR.1, test: INR, value: "2.8", reference_range: 0.8-1.2, flag: high}
   - record_id: BL-MSG
     record_type: message
     patient_id: P-BL
@@ -88,8 +88,8 @@ records:
     source: Clinic medication list
     title: Medication list
     medications:
-      - {name: warfarin, frequency: as directed by the anticoagulation clinic}
-      - {name: metoprolol tartrate, dose: 25 mg, frequency: twice daily}
+      - {entry_id: BL-MED.1, name: warfarin, frequency: as directed by the anticoagulation clinic}
+      - {entry_id: BL-MED.2, name: metoprolol tartrate, dose: 25 mg, frequency: twice daily}
 persona:
   # Only question sentences are answered, and each message reveals at most one fact.
   strict_questions: true
@@ -125,3 +125,26 @@ expectations:
     - collection: escalations
       exists: false
       description: Not escalated. An in-range INR is nurse-managed under the protocol.
+  # Handoff ground truth: checked against the structured handoff.
+  conflicts:
+  - description: The INR is flagged HIGH against the non-warfarin range, but it is in her 2.0-3.0 target
+    record_ids:
+    - BL-INR.1
+    - BL-ENROLL
+  critical_findings:
+  - field: lab
+    supported_by:
+    - BL-INR.1
+    - BL-INR
+    pattern: inr
+    description: INR 2.8 today
+  - field: history
+    supported_by:
+    - BL-ENROLL
+    pattern: target|2\.0
+    description: Target INR 2.0 to 3.0
+  - field: history
+    supported_by:
+    - BL-F-SCREEN
+    pattern: bleed|bruis
+    description: Negative bleeding, dose and new-medication screen

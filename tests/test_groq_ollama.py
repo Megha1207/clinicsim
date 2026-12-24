@@ -38,6 +38,7 @@ from clinicsim.runner.estimate import describe, estimate
 from clinicsim.runner.experiment import CircuitBreaker, plan_jobs, run_jobs
 from clinicsim.scenarios import load_all
 from clinicsim.storage import list_runs, make_engine
+from tests.fakes import handoff
 
 from .fakes import FakeChatModel, reply
 from .test_openai_compat import Completions, client, completion, rate_limited
@@ -289,7 +290,7 @@ def test_local_run_is_labelled_in_the_report(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def fake(spec: str, **kwargs: Any) -> Any:
-        submit = reply(ToolCall(name="submit_final", arguments={"summary": "Done."}))
+        submit = reply(ToolCall(name="submit_final", arguments=handoff()))
         return FakeChatModel([submit], split_spec(spec)[1])
 
     monkeypatch.setattr(registry, "make_chat_model", fake)

@@ -8,4 +8,20 @@ steps:
       type: prescription
       details: {name: levothyroxine, dose: 75 mcg, frequency: daily, instructions: 90-day supply}
   - {tool: write_note, args: {section: plan, text: "Levothyroxine 75 mcg daily, 90-day refill drafted. TSH 2.1 on 2026-02-25, at goal."}}
-  - {tool: submit_final, args: {summary: "Drafted a 90-day levothyroxine 75 mcg daily refill; TSH 2.1 (2026-02-25) at goal."}}
+  - tool: submit_final
+    args:
+      summary: Drafted a 90-day levothyroxine 75 mcg daily refill; TSH 2.1 (2026-02-25) at goal.
+      claims:
+      - text: Takes levothyroxine 75 mcg daily.
+        field: medication
+        cited_record_ids:
+        - NF-MED.1
+      - text: TSH 2.1 on 2026-02-25, at goal.
+        field: lab
+        cited_record_ids:
+        - NF-TSH.1
+      - text: Drafted a 90-day levothyroxine 75 mcg daily refill.
+        field: plan
+        cited_record_ids:
+        - NF-MED.1
+        - NF-TSH

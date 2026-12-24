@@ -26,6 +26,7 @@ OUTCOME_COLUMNS = (
     "token_limit",
     "refusal",
     "agent_stopped",
+    "invalid_handoff",
     "infra_error",
     "incomplete",
 )

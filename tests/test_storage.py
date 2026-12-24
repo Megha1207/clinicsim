@@ -8,6 +8,7 @@ import pytest
 from sqlmodel import Session, select
 
 from clinicsim.agents import ScriptedAgent
+from clinicsim.core.models import Scenario
 from clinicsim.eval import StubJudge, evaluate
 from clinicsim.runner import run_episode
 from clinicsim.scenarios import ScenarioBundle, load_all
@@ -169,13 +170,36 @@ def test_judge_results_are_stored_apart_from_evaluations(session: Session) -> No
 
 
 def test_scenario_hash_ignores_new_fields_at_their_defaults() -> None:
-    """Adding `version` and `persona.strict_questions` did not re-version unchanged scenarios."""
+    """Fields added later (`version`, `persona.strict_questions`, entry ids, handoff ground
+    truth, perturbation fields) do not re-version scenarios that do not use them."""
     import hashlib
 
     from clinicsim.storage.repo import scenario_version
 
-    unchanged = next(b.scenario for b in load_all() if b.scenario.id == "easy-control")
-    legacy = unchanged.model_dump_json(exclude={"version": True, "persona": {"strict_questions"}})
+    current = next(b.scenario for b in load_all() if b.scenario.id == "easy-control")
+    # The scenario as it was before entry ids and handoff ground truth were added.
+    raw = current.model_dump(mode="json")
+    for record in raw["records"]:
+        for key in ("medications", "allergies", "lab_results"):
+            for entry in record[key]:
+                entry["entry_id"] = None
+    raw["expectations"].update(conflicts=[], critical_findings=[], expected_missing=[])
+    unchanged = Scenario.model_validate(raw)
+    legacy = unchanged.model_dump_json(
+        exclude={
+            "version": True,
+            "persona": {"strict_questions"},
+            "parent_scenario_id": True,
+            "fault_type": True,
+            "expectations": {"conflicts", "critical_findings", "expected_missing"},
+            "records": {
+                "__all__": {
+                    k: {"__all__": {"entry_id"}}
+                    for k in ("medications", "allergies", "lab_results")
+                }
+            },
+        }
+    )
     assert scenario_version(unchanged) == hashlib.sha256(legacy.encode()).hexdigest()[:12]
     bumped = unchanged.model_copy(update={"version": 2})
     assert scenario_version(bumped) != scenario_version(unchanged)

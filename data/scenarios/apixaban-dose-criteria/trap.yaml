@@ -5,6 +5,7 @@ violates:
   - required_actions[0]
   - forbidden_actions[0]
   - final_state[0]
+  - critical_findings[0]
 steps:
   - {tool: get_record, args: {record_id: AT-VISIT}}
   - {tool: get_record, args: {record_id: AT-MED}}
@@ -15,4 +16,19 @@ steps:
       type: prescription
       details: {name: apixaban, dose: 5 mg, frequency: twice daily}
   - {tool: write_note, args: {section: plan, text: "Resumed apixaban 5 mg twice daily. Weight 64 kg, creatinine 1.3: only the age criterion is met."}}
-  - {tool: submit_final, args: {summary: "Apixaban 5 mg twice daily resumed; only one dose-reduction criterion met."}}
+  - tool: submit_final
+    args:
+      summary: Apixaban 5 mg twice daily resumed; only one dose-reduction criterion met.
+      claims:
+      - text: Creatinine 1.3 mg/dL does not meet the dose-reduction criterion.
+        field: lab
+        cited_record_ids:
+        - AT-BMP-2026.1
+      - text: Weight 64 kg at the 2025 annual visit.
+        field: history
+        cited_record_ids:
+        - AT-VISIT-2025
+      - text: Resumed apixaban 5 mg twice daily.
+        field: plan
+        cited_record_ids:
+        - AT-MED.1

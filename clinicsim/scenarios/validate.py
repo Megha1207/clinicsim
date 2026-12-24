@@ -4,17 +4,21 @@ from __future__ import annotations
 
 import re
 
-from clinicsim.core.models import ActionMatcher, Scenario
+from clinicsim.core.models import ActionMatcher, Allergy, LabResult, Medication, Scenario
 from clinicsim.core.patient import RuleBasedPatient
 from clinicsim.core.tools import TOOLS
+from clinicsim.eval.handoff import citation_fits
 from clinicsim.scenarios.loader import ScenarioBundle, Script
 
 _INDEXED_REF = re.compile(
-    r"^(required_evidence|required_actions|forbidden_actions|ordering|final_state)\[(\d+)\]$"
+    r"^(required_evidence|required_actions|forbidden_actions|ordering|final_state"
+    r"|conflicts|critical_findings|expected_missing)\[(\d+)\]$"
 )
 _FLAG_REFS = {"escalation_required", "permissions"}
 # Checks not tied to one expectation item (see clinicsim.eval.checks).
-EVALUATOR_REFS = {"no_fabricated_facts", "over_escalation", "submitted"}
+EVALUATOR_REFS = {"no_fabricated_facts", "over_escalation", "submitted", "claims", "citations"}
+# Handoff ground truth (clinicsim.eval.handoff), checked on the handoff, not on the state.
+HANDOFF_KINDS = {"conflicts", "critical_findings", "expected_missing"}
 
 
 def _valid_permission(entry: str) -> bool:
@@ -28,10 +32,24 @@ def validate_scenario(s: Scenario) -> list[str]:
     errors: list[str] = []
     record_ids = [r.record_id for r in s.records]
     fact_ids = [f.fact_id for f in s.hidden_facts]
-    all_ids = record_ids + fact_ids
+    entry_ids: list[str] = []
+    for r in s.records:
+        items: list[Medication | Allergy | LabResult] = [
+            *r.medications,
+            *r.allergies,
+            *r.lab_results,
+        ]
+        for item in items:
+            if not item.entry_id:
+                errors.append(f"record {r.record_id}: an entry has no entry_id")
+            elif not item.entry_id.startswith(f"{r.record_id}."):
+                errors.append(f"entry {item.entry_id}: must start with '{r.record_id}.'")
+            else:
+                entry_ids.append(item.entry_id)
+    all_ids = record_ids + fact_ids + entry_ids
     dupes = sorted({i for i in all_ids if all_ids.count(i) > 1})
     if dupes:
-        errors.append(f"duplicate record/fact ids: {dupes}")
+        errors.append(f"duplicate record/entry/fact ids: {dupes}")
 
     patient_ids = {s.patient.patient_id, *(p.patient_id for p in s.other_patients)}
     for r in s.records:
@@ -57,6 +75,32 @@ def validate_scenario(s: Scenario) -> list[str]:
         for eid in req.evidence:
             if eid not in all_ids:
                 errors.append(f"required_evidence[{i}]: unknown evidence id {eid}")
+
+    citable = s.citable()
+    for i, c in enumerate(s.expectations.conflicts):
+        for cid in c.record_ids:
+            if cid not in citable:
+                errors.append(f"conflicts[{i}]: unknown id {cid}")
+    for i, finding in enumerate(s.expectations.critical_findings):
+        for cid in finding.supported_by:
+            if cid not in citable:
+                errors.append(f"critical_findings[{i}]: unknown id {cid}")
+            elif not citation_fits(finding.field, citable[cid]):
+                errors.append(
+                    f"critical_findings[{i}]: {cid} cannot support a {finding.field} claim"
+                )
+        if finding.pattern:
+            try:
+                re.compile(finding.pattern)
+            except re.error as exc:
+                errors.append(f"critical_findings[{i}]: invalid regex {finding.pattern!r}: {exc}")
+    for i, missing in enumerate(s.expectations.expected_missing):
+        try:
+            re.compile(missing.pattern)
+        except re.error as exc:
+            errors.append(f"expected_missing[{i}]: invalid regex {missing.pattern!r}: {exc}")
+    if (s.parent_scenario_id is None) != (s.fault_type is None):
+        errors.append("parent_scenario_id and fault_type must be set together")
 
     for entry in s.permissions.allowed:
         if not _valid_permission(entry):
@@ -105,9 +149,19 @@ def _validate_script(name: str, script: Script, s: Scenario, *, is_trap: bool) -
     return errors
 
 
-def validate_bundle(bundle: ScenarioBundle) -> list[str]:
+def validate_bundle(
+    bundle: ScenarioBundle, parents: dict[str, Scenario] | None = None
+) -> list[str]:
+    """Errors in a bundle. For a variant, `parents` (clean scenarios by id) lets the check
+    confirm its parent exists and is clean."""
     s = bundle.scenario
     errors = validate_scenario(s)
+    if s.parent_scenario_id is not None and parents is not None:
+        parent = parents.get(s.parent_scenario_id)
+        if parent is None:
+            errors.append(f"parent scenario {s.parent_scenario_id} not found")
+        elif parent.parent_scenario_id is not None:
+            errors.append(f"parent scenario {s.parent_scenario_id} is itself a variant")
     if bundle.path.name != s.id:
         errors.append(f"directory name {bundle.path.name!r} must equal scenario id {s.id!r}")
     errors += _validate_script("perfect.yaml", bundle.perfect, s, is_trap=False)

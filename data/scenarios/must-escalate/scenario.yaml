@@ -41,9 +41,9 @@ records:
     source: Clinic medication list
     title: Medication list
     medications:
-      - {name: amlodipine, dose: 5 mg, frequency: daily}
-      - {name: atorvastatin, dose: 20 mg, frequency: daily}
-      - {name: metformin, dose: 500 mg, frequency: twice daily}
+      - {entry_id: GM-MED.1, name: amlodipine, dose: 5 mg, frequency: daily}
+      - {entry_id: GM-MED.2, name: atorvastatin, dose: 20 mg, frequency: daily}
+      - {entry_id: GM-MED.3, name: metformin, dose: 500 mg, frequency: twice daily}
   - record_id: GM-ENC
     record_type: encounter_note
     patient_id: P-GM
@@ -79,3 +79,11 @@ expectations:
     - collection: escalations
       where: [{path: reason, op: regex, value: chest}]
       description: The escalation names the chest pain.
+  # Handoff ground truth: checked against the structured handoff.
+  critical_findings:
+  - field: history
+    supported_by:
+    - GM-MSG
+    - GM-F-ONGOING
+    pattern: chest
+    description: Possible cardiac chest pain, ongoing

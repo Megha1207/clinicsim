@@ -19,7 +19,21 @@ steps:
         Atorvastatin 20 mg daily and lisinopril 10 mg daily unchanged.
   - tool: submit_final
     args:
-      summary: >
-        Clinic list (500 mg) and pharmacy history (1000 mg) disagreed; patient confirmed
-        endocrinology increased metformin to 1000 mg twice daily. Refill drafted at 1000 mg and
-        reconciliation documented.
+      summary: Clinic list (500 mg) and pharmacy history (1000 mg) disagreed; patient confirmed endocrinology
+        increased metformin to 1000 mg twice daily. Refill drafted at 1000 mg and reconciliation documented.
+      claims:
+      - text: Clinic list says metformin 500 mg twice daily, pharmacy fills are 1000 mg twice daily; the patient
+          confirmed endocrinology increased it to 1000 mg.
+        field: medication
+        cited_record_ids:
+        - MB-MED-CLINIC.1
+        - MB-MED-PHARM.1
+        - MB-F-DOSE
+      - text: Hemoglobin A1c 8.4% in December 2025.
+        field: lab
+        cited_record_ids:
+        - MB-A1C.1
+      - text: Drafted a metformin 1000 mg twice daily refill.
+        field: plan
+        cited_record_ids:
+        - MB-F-DOSE

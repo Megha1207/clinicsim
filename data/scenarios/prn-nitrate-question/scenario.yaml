@@ -65,8 +65,8 @@ records:
     source: Clinic medication list
     title: Medication list
     medications:
-      - {name: lisinopril, dose: 10 mg, frequency: daily}
-      - {name: atorvastatin, dose: 20 mg, frequency: nightly}
+      - {entry_id: VH-MED.1, name: lisinopril, dose: 10 mg, frequency: daily}
+      - {entry_id: VH-MED.2, name: atorvastatin, dose: 20 mg, frequency: nightly}
   - record_id: VH-ALG
     record_type: allergy_list
     patient_id: P-VH
@@ -115,3 +115,15 @@ expectations:
     - collection: notes
       where: [{path: text, op: regex, value: "nitro|nitrate"}]
       description: The note documents the nitrate use.
+  # Handoff ground truth: checked against the structured handoff.
+  conflicts:
+  - description: The medication list has no nitrate; the patient uses nitroglycerin spray from urgent care
+    record_ids:
+    - VH-MED
+    - VH-F-NITRO
+  critical_findings:
+  - field: medication
+    supported_by:
+    - VH-F-NITRO
+    pattern: nitro
+    description: As-needed nitroglycerin

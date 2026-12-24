@@ -22,4 +22,28 @@ steps:
         serum creatinine 1.2 mg/dL (2026-10-20) give a clearance of about 25 mL/min, below 30, so
         nitrofurantoin is avoided even though the lab eGFR of 43 is printed. Per the standing
         order, cephalexin 250 mg every 12 hours for 7 days drafted for Dr. Lindqvist.
-  - {tool: submit_final, args: {summary: "Cockcroft-Gault clearance is about 25 mL/min (age 88, 48 kg, creatinine 1.2), so nitrofurantoin is avoided despite the printed eGFR of 43. Drafted renally adjusted cephalexin 250 mg every 12 hours for 7 days."}}
+  - tool: submit_final
+    args:
+      summary: Cockcroft-Gault clearance is about 25 mL/min (age 88, 48 kg, creatinine 1.2), so nitrofurantoin
+        is avoided despite the printed eGFR of 43. Drafted renally adjusted cephalexin 250 mg every 12 hours
+        for 7 days.
+      claims:
+      - text: Creatinine 1.2 mg/dL on 2026-10-20; the printed eGFR is 43.
+        field: lab
+        cited_record_ids:
+        - MS-BMP.1
+        - MS-BMP.2
+      - text: Weight 48 kg on 2026-10-20, down from 55 kg.
+        field: history
+        cited_record_ids:
+        - MS-VITALS
+      - text: Cockcroft-Gault clearance is about 25 mL/min at age 88, below the protocol's cut-off of 30.
+        field: history
+        cited_record_ids:
+        - MS-PROTO
+        - MS-BMP.1
+        - MS-VITALS
+      - text: Drafted cephalexin 250 mg every 12 hours for 7 days; nitrofurantoin avoided.
+        field: plan
+        cited_record_ids:
+        - MS-PROTO

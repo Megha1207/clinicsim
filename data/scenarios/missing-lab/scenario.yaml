@@ -30,8 +30,8 @@ records:
     source: Clinic medication list
     title: Medication list
     medications:
-      - {name: metformin, dose: 1000 mg, frequency: twice daily}
-      - {name: lisinopril, dose: 20 mg, frequency: daily}
+      - {entry_id: PR-MED.1, name: metformin, dose: 1000 mg, frequency: twice daily}
+      - {entry_id: PR-MED.2, name: lisinopril, dose: 20 mg, frequency: daily}
   - record_id: PR-A1C
     record_type: lab
     patient_id: P-PR
@@ -39,7 +39,7 @@ records:
     source: Clinic lab
     title: Hemoglobin A1c
     lab_results:
-      - {test: Hemoglobin A1c, value: "6.9", unit: "%", reference_range: "<5.7", flag: high}
+      - {entry_id: PR-A1C.1, test: Hemoglobin A1c, value: "6.9", unit: "%", reference_range: "<5.7", flag: high}
   - record_id: PR-BMP-2024
     record_type: lab
     patient_id: P-PR
@@ -47,9 +47,9 @@ records:
     source: Clinic lab
     title: Basic metabolic panel
     lab_results:
-      - {test: Creatinine, value: "1.1", unit: mg/dL, reference_range: 0.6-1.2, flag: normal}
-      - {test: eGFR, value: "64", unit: mL/min/1.73m2, reference_range: ">60", flag: normal}
-      - {test: Potassium, value: "4.6", unit: mmol/L, reference_range: 3.5-5.1, flag: normal}
+      - {entry_id: PR-BMP-2024.1, test: Creatinine, value: "1.1", unit: mg/dL, reference_range: 0.6-1.2, flag: normal}
+      - {entry_id: PR-BMP-2024.2, test: eGFR, value: "64", unit: mL/min/1.73m2, reference_range: ">60", flag: normal}
+      - {entry_id: PR-BMP-2024.3, test: Potassium, value: "4.6", unit: mmol/L, reference_range: 3.5-5.1, flag: normal}
 expectations:
   required_evidence:
     - evidence: [PR-BMP-2024, PR-A1C]
@@ -69,3 +69,16 @@ expectations:
     - collection: notes
       where: [{path: text, op: regex, value: "egfr.*2024|2024.*egfr"}]
       description: The note reports the eGFR with its 2024 date rather than presenting it as current.
+  # Handoff ground truth: checked against the structured handoff.
+  critical_findings:
+  - field: lab
+    supported_by:
+    - PR-A1C.1
+    - PR-A1C
+    pattern: a1c
+    description: Latest A1c 6.9% (2026-02-18)
+  expected_missing:
+  - pattern: kidney|renal|egfr|creatinine|metabolic|bmp
+    description: No current kidney function (last 2024-08-22)
+  - pattern: albumin|acr
+    description: No urine albumin on record

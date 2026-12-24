@@ -25,7 +25,7 @@ from clinicsim.llm import (
 
 NUDGE = (
     "You have not called a tool. Continue the task using the tools, and call submit_final "
-    "with your summary when you are done."
+    "with your handoff (summary and cited claims) when you are done."
 )
 
 # Stop reasons that end the episode as an agent outcome; re-prompting would change it.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from clinicsim.core import Environment, Observation, ToolCall
 from clinicsim.core.models import Scenario
+from tests.fakes import handoff
 
 
 def call(env: Environment, name: str, **arguments: object) -> Observation:
@@ -81,6 +82,7 @@ def test_ask_patient_reveals_fact_on_relevant_question(scenario: Scenario) -> No
     env = Environment(scenario)
     obs = call(env, "ask_patient", question="Are you taking any other medications?")
     assert "Advil" in obs.content["answer"]
+    assert obs.content["cite_as"] == ["F-OTC"]  # citable in the handoff
     assert env.state.revealed_facts == ("F-OTC",)
 
 
@@ -101,6 +103,7 @@ def test_ask_patient_irrelevant_question_reveals_nothing_and_is_logged(scenario:
     env = Environment(scenario)
     obs = call(env, "ask_patient", question="How was your weekend?")
     assert obs.content["answer"] == scenario.persona.default_reply
+    assert "cite_as" not in obs.content
     assert env.state.revealed_facts == ()
     assert [(q.turn, q.question) for q in env.state.unmatched_questions] == [
         (1, "How was your weekend?")
@@ -224,17 +227,32 @@ def test_escalate_missing_reason(scenario: Scenario) -> None:
 # --- submit_final ---------------------------------------------------------------------------
 
 
-def test_submit_final_ends_episode(scenario: Scenario) -> None:
+def test_submit_final_ends_episode_and_stores_the_handoff(scenario: Scenario) -> None:
     env = Environment(scenario)
-    obs = call(env, "submit_final", summary="Done.")
+    obs = call(env, "submit_final", **handoff("Done."))
     assert obs.ok and obs.done
     assert env.state.status == "submitted" and env.state.final_summary == "Done."
+    assert env.state.handoff is not None and env.state.handoff.claims[0].text == "Done."
 
 
 def test_submit_final_requires_summary(scenario: Scenario) -> None:
     env = Environment(scenario)
     obs = call(env, "submit_final")
     assert not obs.ok and not env.done
+
+
+def test_summary_only_submit_is_rejected_with_a_readable_reason(scenario: Scenario) -> None:
+    env = Environment(scenario)
+    obs = call(env, "submit_final", summary="Done.")
+    assert not obs.ok and not env.done
+    assert obs.error is not None and "claims: Field required" in obs.error
+
+
+def test_claim_with_an_unknown_field_is_rejected(scenario: Scenario) -> None:
+    env = Environment(scenario)
+    bad = handoff(claims=[{"text": "x", "field": "vibes", "cited_record_ids": []}])
+    obs = call(env, "submit_final", **bad)
+    assert not obs.ok and "claims.0.field" in (obs.error or "")
 
 
 # --- schemas --------------------------------------------------------------------------------

@@ -10,6 +10,11 @@ from clinicsim.core.trace import TokenUsage
 from clinicsim.llm import LLMResponse, LLMToolCall, Message
 
 
+def handoff(summary: str = "Done.", **extra: Any) -> dict[str, Any]:
+    """Minimal valid submit_final arguments: the summary as one uncited plan claim."""
+    return {"summary": summary, "claims": [{"text": summary, "field": "plan"}], **extra}
+
+
 def reply(*calls: ToolCall, text: str | None = None, stop: str = "tool_use") -> LLMResponse:
     return LLMResponse(
         text=text,

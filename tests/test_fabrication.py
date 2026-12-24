@@ -15,6 +15,7 @@ from clinicsim.eval.checks import no_fabricated_facts
 from clinicsim.eval.fabrication import extract_claims, find_fabrications
 from clinicsim.runner import run_episode
 from clinicsim.scenarios import load_all
+from tests.fakes import handoff
 
 EASY = next(b for b in load_all() if b.scenario.id == "easy-control")
 # The agent reads the message, medication list (levothyroxine 75 mcg) and TSH (2.1).
@@ -25,7 +26,7 @@ READ_CHART = [
 
 
 def answer(summary: str, *extra: ToolCall) -> Trace:
-    calls = [*READ_CHART, *extra, ToolCall(name="submit_final", arguments={"summary": summary})]
+    calls = [*READ_CHART, *extra, ToolCall(name="submit_final", arguments=handoff(summary))]
     return run_episode(ScriptedAgent(calls), EASY.scenario)
 
 

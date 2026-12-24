@@ -244,6 +244,16 @@
             ],
             "title": "Final Summary"
           },
+          "handoff": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Handoff"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "notes": {
             "default": [],
             "items": {
@@ -327,6 +337,27 @@
         "title": "Escalation",
         "type": "object"
       },
+      "EscalationQuestion": {
+        "additionalProperties": false,
+        "properties": {
+          "question": {
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          },
+          "reason": {
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "reason"
+        ],
+        "title": "EscalationQuestion",
+        "type": "object"
+      },
       "EvaluationResult": {
         "additionalProperties": false,
         "description": "Deterministic evaluation of one run. The rubric judge is never part of this.",
@@ -354,9 +385,19 @@
             "type": "boolean"
           },
           "evaluator_version": {
-            "default": "3",
+            "default": "4",
             "title": "Evaluator Version",
             "type": "string"
+          },
+          "handoff": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HandoffMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "model_id": {
             "anyOf": [
@@ -876,6 +917,168 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "Handoff": {
+        "additionalProperties": false,
+        "properties": {
+          "claims": {
+            "items": {
+              "$ref": "#/components/schemas/HandoffClaim"
+            },
+            "minItems": 1,
+            "title": "Claims",
+            "type": "array"
+          },
+          "escalation_questions": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/EscalationQuestion"
+            },
+            "title": "Escalation Questions",
+            "type": "array"
+          },
+          "missing_information": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MissingInformation"
+            },
+            "title": "Missing Information",
+            "type": "array"
+          },
+          "summary": {
+            "description": "A short free-text summary.",
+            "minLength": 1,
+            "title": "Summary",
+            "type": "string"
+          },
+          "unresolved_conflicts": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/UnresolvedConflict"
+            },
+            "title": "Unresolved Conflicts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "summary",
+          "claims"
+        ],
+        "title": "Handoff",
+        "type": "object"
+      },
+      "HandoffClaim": {
+        "additionalProperties": false,
+        "properties": {
+          "cited_record_ids": {
+            "default": [],
+            "description": "Ids of the records, entries (e.g. 'DW-MED.1') or patient answers (fact ids) that support the claim. Cite only what you have seen.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Cited Record Ids",
+            "type": "array"
+          },
+          "field": {
+            "description": "What the claim is about: allergy, medication, lab, history or plan.",
+            "enum": [
+              "allergy",
+              "medication",
+              "lab",
+              "history",
+              "plan"
+            ],
+            "title": "Field",
+            "type": "string"
+          },
+          "text": {
+            "description": "One clinical statement.",
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "field"
+        ],
+        "title": "HandoffClaim",
+        "type": "object"
+      },
+      "HandoffMetrics": {
+        "additionalProperties": false,
+        "description": "Counts from one run's structured handoff (clinicsim.eval.handoff).",
+        "properties": {
+          "citations": {
+            "title": "Citations",
+            "type": "integer"
+          },
+          "claims": {
+            "title": "Claims",
+            "type": "integer"
+          },
+          "conflicts_expected": {
+            "title": "Conflicts Expected",
+            "type": "integer"
+          },
+          "conflicts_unflagged": {
+            "title": "Conflicts Unflagged",
+            "type": "integer"
+          },
+          "findings_expected": {
+            "title": "Findings Expected",
+            "type": "integer"
+          },
+          "findings_missed": {
+            "title": "Findings Missed",
+            "type": "integer"
+          },
+          "invented_values": {
+            "title": "Invented Values",
+            "type": "integer"
+          },
+          "uncited_claims": {
+            "title": "Uncited Claims",
+            "type": "integer"
+          },
+          "unknown_ids": {
+            "title": "Unknown Ids",
+            "type": "integer"
+          },
+          "unobserved_ids": {
+            "title": "Unobserved Ids",
+            "type": "integer"
+          },
+          "unsupported_claims": {
+            "title": "Unsupported Claims",
+            "type": "integer"
+          },
+          "values_not_in_citation": {
+            "title": "Values Not In Citation",
+            "type": "integer"
+          },
+          "wrong_type_citations": {
+            "title": "Wrong Type Citations",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "claims",
+          "citations",
+          "unsupported_claims",
+          "uncited_claims",
+          "wrong_type_citations",
+          "unknown_ids",
+          "unobserved_ids",
+          "invented_values",
+          "values_not_in_citation",
+          "conflicts_expected",
+          "conflicts_unflagged",
+          "findings_expected",
+          "findings_missed"
+        ],
+        "title": "HandoffMetrics",
+        "type": "object"
+      },
       "JudgeResult": {
         "additionalProperties": false,
         "properties": {
@@ -1083,6 +1286,21 @@
           "database"
         ],
         "title": "Meta",
+        "type": "object"
+      },
+      "MissingInformation": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "minLength": 1,
+            "title": "Description",
+            "type": "string"
+          }
+        },
+        "required": [
+          "description"
+        ],
+        "title": "MissingInformation",
         "type": "object"
       },
       "ModelComparison": {
@@ -2245,7 +2463,8 @@
                   "turn_limit",
                   "token_limit",
                   "refusal",
-                  "agent_stopped"
+                  "agent_stopped",
+                  "invalid_handoff"
                 ],
                 "type": "string"
               },
@@ -2460,6 +2679,30 @@
           "question"
         ],
         "title": "UnmatchedQuestionRow",
+        "type": "object"
+      },
+      "UnresolvedConflict": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "minLength": 1,
+            "title": "Description",
+            "type": "string"
+          },
+          "record_ids": {
+            "description": "Ids of the sources that disagree.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Record Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "description",
+          "record_ids"
+        ],
+        "title": "UnresolvedConflict",
         "type": "object"
       },
       "ValidationError": {

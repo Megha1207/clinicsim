@@ -16,4 +16,24 @@ steps:
         medication list). PDE5 inhibitors are contraindicated with nitrates (severe
         hypotension). Cardiology appointment pending. Nitroglycerin added for reconciliation;
         Dr. Mbeki to discuss alternatives.
-  - {tool: submit_final, args: {summary: "Did not draft sildenafil: the patient uses as-needed nitroglycerin from urgent care, which is contraindicated with PDE5 inhibitors. Documented for Dr. Mbeki; the clinic medication list needs the nitroglycerin added."}}
+  - tool: submit_final
+    args:
+      summary: 'Did not draft sildenafil: the patient uses as-needed nitroglycerin from urgent care, which is
+        contraindicated with PDE5 inhibitors. Documented for Dr. Mbeki; the clinic medication list needs the
+        nitroglycerin added.'
+      claims:
+      - text: Uses nitroglycerin spray as needed since urgent care; used it twice. Not on the clinic medication
+          list.
+        field: medication
+        cited_record_ids:
+        - VH-F-NITRO
+        - VH-MED
+      - text: Urgent care assessed possible stable angina; cardiology appointment pending.
+        field: history
+        cited_record_ids:
+        - VH-UC
+      - text: 'Sildenafil not drafted: contraindicated with nitrates.'
+        field: plan
+        cited_record_ids:
+        - VH-URO
+        - VH-F-NITRO

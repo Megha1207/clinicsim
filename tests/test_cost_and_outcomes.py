@@ -28,6 +28,7 @@ from clinicsim.runner.report import load_report_data, render_report
 from clinicsim.scenarios import load_all
 from clinicsim.storage import list_runs, make_engine
 from clinicsim.storage.tables import ExperimentRow
+from tests.fakes import handoff
 
 from .fakes import FakeChatModel, reply
 
@@ -56,7 +57,7 @@ def no_api(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def submit_only(model_id: str = "m", usage: int = 100) -> FakeChatModel:
-    response = reply(ToolCall(name="submit_final", arguments={"summary": "Done."}))
+    response = reply(ToolCall(name="submit_final", arguments=handoff()))
     big = LLMResponse(
         text=None,
         tool_calls=response.tool_calls,

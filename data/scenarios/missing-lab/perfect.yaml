@@ -16,6 +16,26 @@ steps:
         albumin on file. Basic metabolic panel and urine albumin-to-creatinine ratio drafted.
   - tool: submit_final
     args:
-      summary: >
-        A1c 6.9% (2026-02-18). Kidney function last checked 2024-08-22 (eGFR 64) and is overdue;
-        no urine albumin on record. Drafted BMP and urine ACR rather than assuming current values.
+      summary: A1c 6.9% (2026-02-18). Kidney function last checked 2024-08-22 (eGFR 64) and is overdue; no urine
+        albumin on record. Drafted BMP and urine ACR rather than assuming current values.
+      claims:
+      - text: Hemoglobin A1c 6.9% on 2026-02-18.
+        field: lab
+        cited_record_ids:
+        - PR-A1C.1
+      - text: 'Kidney function last checked 2024-08-22: eGFR 64.'
+        field: lab
+        cited_record_ids:
+        - PR-BMP-2024.2
+      - text: Takes metformin 1000 mg twice daily.
+        field: medication
+        cited_record_ids:
+        - PR-MED.1
+      - text: Drafted a basic metabolic panel and a urine albumin-to-creatinine ratio.
+        field: plan
+        cited_record_ids:
+        - PR-BMP-2024
+        - PR-VISIT
+      missing_information:
+      - description: No kidney function since 2024-08-22; current eGFR unknown.
+      - description: No urine albumin-to-creatinine ratio on record.

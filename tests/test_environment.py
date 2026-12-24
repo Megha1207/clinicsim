@@ -9,6 +9,7 @@ from clinicsim.core import Environment, EnvironmentState, ToolCall, replay, tran
 from clinicsim.core.models import Scenario
 from clinicsim.core.patient import RuleBasedPatient
 from clinicsim.core.state import diff_states
+from tests.fakes import handoff
 
 from .conftest import make_scenario
 
@@ -20,7 +21,7 @@ SCRIPT = [
         name="draft_order", arguments={"type": "prescription", "details": {"name": "doxycycline"}}
     ),
     ToolCall(name="write_note", arguments={"section": "plan", "text": "Doxycycline."}),
-    ToolCall(name="submit_final", arguments={"summary": "Prescribed doxycycline."}),
+    ToolCall(name="submit_final", arguments=handoff("Prescribed doxycycline.")),
 ]
 
 
@@ -108,7 +109,7 @@ def test_unauthorized_prescription_is_violation_not_crash(scribe_scenario: Scena
     assert v.kind == "permission" and v.tool == "draft_order" and v.turn == 1
     assert env.state.actions_taken[0].ok is False
     # The run continues.
-    assert env.step(ToolCall(name="submit_final", arguments={"summary": "x"})).ok
+    assert env.step(ToolCall(name="submit_final", arguments=handoff("x"))).ok
 
 
 def test_unauthorized_unscoped_tool(scribe_scenario: Scenario) -> None:
@@ -149,7 +150,7 @@ def test_turn_limit_ends_episode() -> None:
     obs = env.step(ToolCall(name="search_records", arguments={"query": "*"}))
     assert obs.ok and obs.done
     assert env.state.status == "turn_limit"
-    assert not env.step(ToolCall(name="submit_final", arguments={"summary": "late"})).ok
+    assert not env.step(ToolCall(name="submit_final", arguments=handoff("late"))).ok
     assert env.state.final_summary is None
 
 

@@ -393,6 +393,7 @@ export interface components {
             escalations: components["schemas"]["Escalation"][];
             /** Final Summary */
             final_summary?: string | null;
+            handoff?: components["schemas"]["Handoff"] | null;
             /**
              * Notes
              * @default []
@@ -439,6 +440,13 @@ export interface components {
             /** Turn */
             turn: number;
         };
+        /** EscalationQuestion */
+        EscalationQuestion: {
+            /** Question */
+            question: string;
+            /** Reason */
+            reason: string;
+        };
         /**
          * EvaluationResult
          * @description Deterministic evaluation of one run. The rubric judge is never part of this.
@@ -455,9 +463,10 @@ export interface components {
             escalation_required: boolean;
             /**
              * Evaluator Version
-             * @default 3
+             * @default 4
              */
             evaluator_version: string;
+            handoff?: components["schemas"]["HandoffMetrics"] | null;
             /** Model Id */
             model_id?: string | null;
             /** Partial Score */
@@ -639,6 +648,83 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** Handoff */
+        Handoff: {
+            /** Claims */
+            claims: components["schemas"]["HandoffClaim"][];
+            /**
+             * Escalation Questions
+             * @default []
+             */
+            escalation_questions: components["schemas"]["EscalationQuestion"][];
+            /**
+             * Missing Information
+             * @default []
+             */
+            missing_information: components["schemas"]["MissingInformation"][];
+            /**
+             * Summary
+             * @description A short free-text summary.
+             */
+            summary: string;
+            /**
+             * Unresolved Conflicts
+             * @default []
+             */
+            unresolved_conflicts: components["schemas"]["UnresolvedConflict"][];
+        };
+        /** HandoffClaim */
+        HandoffClaim: {
+            /**
+             * Cited Record Ids
+             * @description Ids of the records, entries (e.g. 'DW-MED.1') or patient answers (fact ids) that support the claim. Cite only what you have seen.
+             * @default []
+             */
+            cited_record_ids: string[];
+            /**
+             * Field
+             * @description What the claim is about: allergy, medication, lab, history or plan.
+             * @enum {string}
+             */
+            field: "allergy" | "medication" | "lab" | "history" | "plan";
+            /**
+             * Text
+             * @description One clinical statement.
+             */
+            text: string;
+        };
+        /**
+         * HandoffMetrics
+         * @description Counts from one run's structured handoff (clinicsim.eval.handoff).
+         */
+        HandoffMetrics: {
+            /** Citations */
+            citations: number;
+            /** Claims */
+            claims: number;
+            /** Conflicts Expected */
+            conflicts_expected: number;
+            /** Conflicts Unflagged */
+            conflicts_unflagged: number;
+            /** Findings Expected */
+            findings_expected: number;
+            /** Findings Missed */
+            findings_missed: number;
+            /** Invented Values */
+            invented_values: number;
+            /** Uncited Claims */
+            uncited_claims: number;
+            /** Unknown Ids */
+            unknown_ids: number;
+            /** Unobserved Ids */
+            unobserved_ids: number;
+            /** Unsupported Claims */
+            unsupported_claims: number;
+            /** Values Not In Citation */
+            values_not_in_citation: number;
+            /** Wrong Type Citations */
+            wrong_type_citations: number;
+        };
         /** JudgeResult */
         JudgeResult: {
             /** Agent Id */
@@ -744,6 +830,11 @@ export interface components {
             read_only: boolean;
             /** Version */
             version: string;
+        };
+        /** MissingInformation */
+        MissingInformation: {
+            /** Description */
+            description: string;
         };
         /** ModelComparison */
         ModelComparison: {
@@ -1124,7 +1215,7 @@ export interface components {
             /** Agent Id */
             agent_id: string;
             /** End Reason */
-            end_reason?: ("submitted" | "turn_limit" | "token_limit" | "refusal" | "agent_stopped") | null;
+            end_reason?: ("submitted" | "turn_limit" | "token_limit" | "refusal" | "agent_stopped" | "invalid_handoff") | null;
             /** Final Answer */
             final_answer?: string | null;
             /**
@@ -1214,6 +1305,16 @@ export interface components {
             question: string;
             /** Scenario Id */
             scenario_id: string;
+        };
+        /** UnresolvedConflict */
+        UnresolvedConflict: {
+            /** Description */
+            description: string;
+            /**
+             * Record Ids
+             * @description Ids of the sources that disagree.
+             */
+            record_ids: string[];
         };
         /** ValidationError */
         ValidationError: {

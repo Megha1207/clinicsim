@@ -181,6 +181,27 @@ def scenario_version(scenario: Scenario) -> str:
         exclude["version"] = True
     if not scenario.persona.strict_questions:
         exclude["persona"] = {"strict_questions"}
+    # Added with structured handoffs and perturbations.
+    for name in ("parent_scenario_id", "fault_type"):
+        if getattr(scenario, name) is None:
+            exclude[name] = True
+    unset = {
+        name
+        for name in ("conflicts", "critical_findings", "expected_missing")
+        if not getattr(scenario.expectations, name)
+    }
+    if unset:
+        exclude["expectations"] = unset
+    entry_ids = [
+        *(m.entry_id for r in scenario.records for m in r.medications),
+        *(a.entry_id for r in scenario.records for a in r.allergies),
+        *(lab.entry_id for r in scenario.records for lab in r.lab_results),
+    ]
+    if all(i is None for i in entry_ids):
+        no_id = {"__all__": {"entry_id"}}
+        exclude["records"] = {
+            "__all__": {"medications": no_id, "allergies": no_id, "lab_results": no_id}
+        }
     dumped = scenario.model_dump_json(exclude=exclude or None)
     return hashlib.sha256(dumped.encode()).hexdigest()[:12]
 

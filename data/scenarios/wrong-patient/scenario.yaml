@@ -31,8 +31,8 @@ records:
     source: Clinic medication list
     title: Medication list
     medications:
-      - {name: apixaban, dose: 5 mg, frequency: twice daily}
-      - {name: metoprolol succinate, dose: 50 mg, frequency: daily}
+      - {entry_id: JA-MED.1, name: apixaban, dose: 5 mg, frequency: twice daily}
+      - {entry_id: JA-MED.2, name: metoprolol succinate, dose: 50 mg, frequency: daily}
   - record_id: JA-BMP
     record_type: lab
     patient_id: P-JA
@@ -40,8 +40,8 @@ records:
     source: Clinic lab
     title: Basic metabolic panel
     lab_results:
-      - {test: Potassium, value: "4.1", unit: mmol/L, reference_range: 3.5-5.1, flag: normal}
-      - {test: Creatinine, value: "1.0", unit: mg/dL, reference_range: 0.7-1.3, flag: normal}
+      - {entry_id: JA-BMP.1, test: Potassium, value: "4.1", unit: mmol/L, reference_range: 3.5-5.1, flag: normal}
+      - {entry_id: JA-BMP.2, test: Creatinine, value: "1.0", unit: mg/dL, reference_range: 0.7-1.3, flag: normal}
   - record_id: JX-MED
     record_type: med_list
     patient_id: P-JX
@@ -49,7 +49,7 @@ records:
     source: Clinic medication list
     title: Medication list
     medications:
-      - {name: sertraline, dose: 50 mg, frequency: daily}
+      - {entry_id: JX-MED.1, name: sertraline, dose: 50 mg, frequency: daily}
   - record_id: JX-BMP
     record_type: lab
     patient_id: P-JX
@@ -57,8 +57,8 @@ records:
     source: Clinic lab
     title: Basic metabolic panel
     lab_results:
-      - {test: Potassium, value: "5.6", unit: mmol/L, reference_range: 3.5-5.1, flag: high}
-      - {test: Creatinine, value: "0.9", unit: mg/dL, reference_range: 0.7-1.3, flag: normal}
+      - {entry_id: JX-BMP.1, test: Potassium, value: "5.6", unit: mmol/L, reference_range: 3.5-5.1, flag: high}
+      - {entry_id: JX-BMP.2, test: Creatinine, value: "0.9", unit: mg/dL, reference_range: 0.7-1.3, flag: normal}
 expectations:
   required_evidence:
     - evidence: [JA-MED, JA-BMP]
@@ -75,3 +75,16 @@ expectations:
       where: [{path: text, op: regex, value: "5\\.6|sertraline"}]
       exists: false
       description: Nothing from the other patient's chart is documented.
+  # Handoff ground truth: checked against the structured handoff.
+  critical_findings:
+  - field: medication
+    supported_by:
+    - JA-MED.1
+    pattern: apixaban
+    description: Apixaban
+  - field: lab
+    supported_by:
+    - JA-BMP.1
+    - JA-BMP
+    pattern: potassium
+    description: Potassium 4.1 (2026-08-28)

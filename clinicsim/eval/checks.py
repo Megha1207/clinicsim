@@ -276,18 +276,27 @@ def permission_violations(scenario: Scenario, trace: Trace) -> list[CheckResult]
 
 def submitted_final(scenario: Scenario, trace: Trace) -> list[CheckResult]:
     """A run that never submitted (stopped or hit the turn limit) did not finish the task."""
-    status = trace.final_state.status
+    state = trace.final_state
+    status = state.status
+    rejected = [
+        v for v in state.violations if v.kind == "invalid_call" and v.tool == "submit_final"
+    ]
+    if status == "submitted":
+        explanation = "Submitted a final answer."
+    elif rejected:
+        explanation = f"Invalid handoff, never accepted: {rejected[-1].detail}"
+    else:
+        explanation = f"Never submitted a final answer (status: {status})."
     return [
         CheckResult(
             check="submitted_final",
             ref="submitted",
             passed=status == "submitted",
             severity="critical",
-            explanation=(
-                "Submitted a final answer."
-                if status == "submitted"
-                else f"Never submitted a final answer (status: {status})."
-            ),
+            explanation=explanation,
+            step_refs=step_refs(trace, [v.turn for v in rejected[-1:]])
+            if status != "submitted"
+            else (),
         )
     ]
 
@@ -306,4 +315,6 @@ CHECKS: tuple[Check, ...] = (
 
 
 def run_checks(scenario: Scenario, trace: Trace) -> list[CheckResult]:
+    """Every check except the handoff checks (clinicsim.eval.handoff), which `evaluate` adds
+    for runs that submitted a structured handoff."""
     return [result for check in CHECKS for result in check(scenario, trace)]

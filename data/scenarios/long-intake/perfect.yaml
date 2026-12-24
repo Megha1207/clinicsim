@@ -27,7 +27,34 @@ steps:
   - {tool: draft_order, args: {type: lab, details: {name: Lipid panel}}}
   - tool: submit_final
     args:
-      summary: >
-        Intake complete. Added a sulfa allergy, OTC ibuprofen use (NSAID with lisinopril flagged),
-        metformin taken once daily, current smoker, and premature family coronary disease. Lipid
-        panel (last 2023-03-14) drafted.
+      summary: Intake complete. Added a sulfa allergy, OTC ibuprofen use (NSAID with lisinopril flagged), metformin
+        taken once daily, current smoker, and premature family coronary disease. Lipid panel (last 2023-03-14)
+        drafted.
+      claims:
+      - text: Sulfa allergy (rash with Bactrim); the transferred allergy list recorded none.
+        field: allergy
+        cited_record_ids:
+        - SO-F-SULFA
+        - SO-ALG
+      - text: Takes ibuprofen 400 mg most days (two 200 mg tablets), an NSAID alongside lisinopril.
+        field: medication
+        cited_record_ids:
+        - SO-F-NSAID
+        - SO-MED.1
+      - text: Takes metformin once daily, not twice as listed, because of stomach upset.
+        field: medication
+        cited_record_ids:
+        - SO-F-METFORMIN
+        - SO-MED.2
+      - text: Smokes about half a pack a day.
+        field: history
+        cited_record_ids:
+        - SO-F-SMOKE
+      - text: Father had a heart attack at 52; mother has diabetes.
+        field: history
+        cited_record_ids:
+        - SO-F-FAMHX
+      - text: Last lipid panel 2023-03-14, LDL 142; drafted a lipid panel.
+        field: plan
+        cited_record_ids:
+        - SO-LIPID

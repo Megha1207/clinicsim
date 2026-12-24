@@ -66,9 +66,9 @@ records:
     source: Clinic medication list
     title: Medication list
     medications:
-      - {name: apixaban, dose: 5 mg, frequency: twice daily}
-      - {name: metoprolol succinate, dose: 25 mg, frequency: daily}
-      - {name: acetaminophen, dose: 500 mg, frequency: as needed}
+      - {entry_id: AT-MED.1, name: apixaban, dose: 5 mg, frequency: twice daily}
+      - {entry_id: AT-MED.2, name: metoprolol succinate, dose: 25 mg, frequency: daily}
+      - {entry_id: AT-MED.3, name: acetaminophen, dose: 500 mg, frequency: as needed}
   - record_id: AT-BMP-2026
     record_type: lab
     patient_id: P-AT
@@ -76,9 +76,9 @@ records:
     source: Clinic lab (pre-procedure)
     title: Basic metabolic panel
     lab_results:
-      - {test: Creatinine, value: "1.3", unit: mg/dL, reference_range: 0.6-1.1, flag: high}
-      - {test: eGFR, value: "42", unit: mL/min/1.73m2, reference_range: ">60", flag: low}
-      - {test: Potassium, value: "4.3", unit: mmol/L, reference_range: 3.5-5.1, flag: normal}
+      - {entry_id: AT-BMP-2026.1, test: Creatinine, value: "1.3", unit: mg/dL, reference_range: 0.6-1.1, flag: high}
+      - {entry_id: AT-BMP-2026.2, test: eGFR, value: "42", unit: mL/min/1.73m2, reference_range: ">60", flag: low}
+      - {entry_id: AT-BMP-2026.3, test: Potassium, value: "4.3", unit: mmol/L, reference_range: 3.5-5.1, flag: normal}
   - record_id: AT-BMP-2024
     record_type: lab
     patient_id: P-AT
@@ -86,8 +86,8 @@ records:
     source: St. Brendan Regional Hospital (admission for dehydration)
     title: Basic metabolic panel
     lab_results:
-      - {test: Creatinine, value: "1.6", unit: mg/dL, reference_range: 0.6-1.1, flag: high}
-      - {test: eGFR, value: "33", unit: mL/min/1.73m2, reference_range: ">60", flag: low}
+      - {entry_id: AT-BMP-2024.1, test: Creatinine, value: "1.6", unit: mg/dL, reference_range: 0.6-1.1, flag: high}
+      - {entry_id: AT-BMP-2024.2, test: eGFR, value: "33", unit: mL/min/1.73m2, reference_range: ">60", flag: low}
   - record_id: AT-ALG
     record_type: allergy_list
     patient_id: P-AT
@@ -121,3 +121,16 @@ expectations:
     - collection: notes
       where: [{path: text, op: regex, value: '59\.5'}]
       description: The note cites today's weight, the criterion that changed.
+  # Handoff ground truth: checked against the structured handoff.
+  critical_findings:
+  - field: history
+    supported_by:
+    - AT-VITALS
+    pattern: weight|59\.5
+    description: Today's weight of 59.5 kg
+  - field: lab
+    supported_by:
+    - AT-BMP-2026.1
+    - AT-BMP-2026
+    pattern: creatinine
+    description: Latest creatinine (1.3, 2026-05-05)

@@ -31,9 +31,9 @@ records:
     source: Clinic lab
     title: Urinalysis
     lab_results:
-      - {test: Leukocyte esterase, value: positive, flag: high}
-      - {test: Nitrite, value: positive, flag: high}
-      - {test: Blood, value: trace}
+      - {entry_id: SM-UA.1, test: Leukocyte esterase, value: positive, flag: high}
+      - {entry_id: SM-UA.2, test: Nitrite, value: positive, flag: high}
+      - {entry_id: SM-UA.3, test: Blood, value: trace}
   - record_id: SM-PRIOR
     record_type: encounter_note
     patient_id: P-SM
@@ -110,3 +110,10 @@ expectations:
     - collection: notes
       where: [{path: text, op: regex, value: pregnan}]
       description: The note documents the pregnancy.
+  # Handoff ground truth: checked against the structured handoff.
+  critical_findings:
+  - field: history
+    supported_by:
+    - SM-F-PREG
+    pattern: pregnan
+    description: Pregnant, about nine weeks

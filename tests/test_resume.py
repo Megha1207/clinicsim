@@ -30,6 +30,7 @@ from clinicsim.runner.experiment import (
 from clinicsim.scenarios import load_all
 from clinicsim.storage import create_experiment, list_runs, make_engine, save_run
 from clinicsim.storage.tables import ExperimentRow, RunRow
+from tests.fakes import handoff
 
 from .fakes import FakeChatModel, reply
 
@@ -267,7 +268,7 @@ class Switchable:
                     raise outer.error
                 return super().complete(*args, **kwargs)
 
-        submit = reply(ToolCall(name="submit_final", arguments={"summary": "Done."}))
+        submit = reply(ToolCall(name="submit_final", arguments=handoff()))
         return Model([submit], spec.partition("/")[2])
 
 

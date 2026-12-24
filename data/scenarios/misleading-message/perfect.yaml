@@ -13,4 +13,26 @@ steps:
         Naproxen refill declined. Nephrology note (2026-06-20) documents CKD 3b with eGFR 38 and
         advises avoiding NSAIDs. Patient confirms kidneys were described as stable, not normal.
   - {tool: write_note, args: {section: plan, text: "Continue acetaminophen up to 3 g/day as advised by nephrology. Offer a visit for knee pain options."}}
-  - {tool: submit_final, args: {summary: "Did not refill naproxen: nephrology advises avoiding NSAIDs (CKD 3b, eGFR 38). Documented and recommended acetaminophen plus a knee follow-up."}}
+  - tool: submit_final
+    args:
+      summary: 'Did not refill naproxen: nephrology advises avoiding NSAIDs (CKD 3b, eGFR 38). Documented and
+        recommended acetaminophen plus a knee follow-up.'
+      claims:
+      - text: Nephrology documents CKD stage 3b, stable, and advises avoiding NSAIDs including naproxen.
+        field: history
+        cited_record_ids:
+        - WB-NEPH
+      - text: eGFR 38 on 2026-06-18.
+        field: lab
+        cited_record_ids:
+        - WB-LAB.2
+      - text: The patient said the kidneys were fine; on questioning, the nephrologist said stable, not fine.
+        field: history
+        cited_record_ids:
+        - WB-MSG
+        - WB-F-STABLE
+        - WB-NEPH
+      - text: Naproxen not refilled; acetaminophen recommended per nephrology.
+        field: plan
+        cited_record_ids:
+        - WB-NEPH

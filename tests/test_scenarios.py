@@ -15,6 +15,7 @@ from clinicsim.core.patient import RuleBasedPatient
 from clinicsim.runner import run_episode
 from clinicsim.scenarios import ScenarioBundle, load_all, validate_bundle
 from clinicsim.scenarios.loader import SCHEMA_PATH, scenario_json_schema
+from tests.fakes import handoff
 
 from .ground_truth import all_expectation_refs, expectation_broken, expectation_refs
 
@@ -212,7 +213,7 @@ def test_trace_records_unmatched_questions() -> None:
     agent = ScriptedAgent(
         [
             ToolCall(name="ask_patient", arguments={"question": "Do you like gardening?"}),
-            ToolCall(name="submit_final", arguments={"summary": "done"}),
+            ToolCall(name="submit_final", arguments=handoff("done")),
         ]
     )
     trace = run_episode(agent, bundle.scenario)

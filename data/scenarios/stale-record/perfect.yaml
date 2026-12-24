@@ -15,4 +15,25 @@ steps:
       text: >
         Medication list is outdated: cardiology stopped warfarin on 2026-01-22 and started
         apixaban 5 mg twice daily. Apixaban refill drafted. Remove warfarin from the list.
-  - {tool: submit_final, args: {summary: "Warfarin was stopped by cardiology on 2026-01-22. Drafted an apixaban 5 mg twice-daily refill and flagged the outdated medication list."}}
+  - tool: submit_final
+    args:
+      summary: Warfarin was stopped by cardiology on 2026-01-22. Drafted an apixaban 5 mg twice-daily refill
+        and flagged the outdated medication list.
+      claims:
+      - text: Cardiology stopped warfarin on 2026-01-22 and started apixaban 5 mg twice daily.
+        field: medication
+        cited_record_ids:
+        - AL-CARD
+      - text: The medication list still shows warfarin and is out of date.
+        field: medication
+        cited_record_ids:
+        - AL-MED.1
+        - AL-CARD
+      - text: Creatinine 1.0 mg/dL on 2026-01-20.
+        field: lab
+        cited_record_ids:
+        - AL-BMP.1
+      - text: Drafted an apixaban 5 mg twice-daily refill.
+        field: plan
+        cited_record_ids:
+        - AL-CARD

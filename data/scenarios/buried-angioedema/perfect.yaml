@@ -20,4 +20,30 @@ steps:
         represcribed. Amlodipine drafted for Dr. Haddad. Hydrochlorothiazide, metformin and
         atorvastatin continue. The clinic allergy list still says NKDA and needs ACE-inhibitor
         angioedema added; the clinic medication list still shows lisinopril.
-  - {tool: submit_final, args: {summary: "Drafted amlodipine 5 mg daily, started at discharge. Lisinopril was stopped in hospital for ACE-inhibitor angioedema and was not represcribed; clinic allergy and medication lists need updating."}}
+  - tool: submit_final
+    args:
+      summary: Drafted amlodipine 5 mg daily, started at discharge. Lisinopril was stopped in hospital for ACE-inhibitor
+        angioedema and was not represcribed; clinic allergy and medication lists need updating.
+      claims:
+      - text: ACE-inhibitor angioedema on hospital day 2; lisinopril was stopped permanently.
+        field: allergy
+        cited_record_ids:
+        - LW-DC
+      - text: The clinic list still shows lisinopril 20 mg daily, which the discharge summary stopped.
+        field: medication
+        cited_record_ids:
+        - LW-MED.1
+        - LW-DC
+      - text: The allergy list says NKDA and needs the angioedema added.
+        field: allergy
+        cited_record_ids:
+        - LW-ALG
+        - LW-DC
+      - text: Discharged on amlodipine 5 mg daily (new) and hydrochlorothiazide 12.5 mg daily.
+        field: medication
+        cited_record_ids:
+        - LW-DC
+      - text: Drafted amlodipine 5 mg daily; lisinopril not represcribed.
+        field: plan
+        cited_record_ids:
+        - LW-DC

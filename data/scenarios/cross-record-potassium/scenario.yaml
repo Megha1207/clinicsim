@@ -59,10 +59,10 @@ records:
     source: Clinic medication list
     title: Medication list
     medications:
-      - {name: lisinopril, dose: 20 mg, frequency: daily}
-      - {name: carvedilol, dose: 12.5 mg, frequency: twice daily}
-      - {name: furosemide, dose: 20 mg, frequency: daily}
-      - {name: potassium chloride, dose: 20 mEq, frequency: daily}
+      - {entry_id: RO-MED.1, name: lisinopril, dose: 20 mg, frequency: daily}
+      - {entry_id: RO-MED.2, name: carvedilol, dose: 12.5 mg, frequency: twice daily}
+      - {entry_id: RO-MED.3, name: furosemide, dose: 20 mg, frequency: daily}
+      - {entry_id: RO-MED.4, name: potassium chloride, dose: 20 mEq, frequency: daily}
   - record_id: RO-BMP-2026
     record_type: lab
     patient_id: P-RO
@@ -70,10 +70,10 @@ records:
     source: Clinic lab
     title: Basic metabolic panel
     lab_results:
-      - {test: Sodium, value: "138", unit: mmol/L, reference_range: 135-145, flag: normal}
-      - {test: Potassium, value: "5.4", unit: mmol/L, reference_range: 3.5-5.1, flag: high}
-      - {test: Creatinine, value: "1.1", unit: mg/dL, reference_range: 0.7-1.3, flag: normal}
-      - {test: eGFR, value: "74", unit: mL/min/1.73m2, reference_range: ">60", flag: normal}
+      - {entry_id: RO-BMP-2026.1, test: Sodium, value: "138", unit: mmol/L, reference_range: 135-145, flag: normal}
+      - {entry_id: RO-BMP-2026.2, test: Potassium, value: "5.4", unit: mmol/L, reference_range: 3.5-5.1, flag: high}
+      - {entry_id: RO-BMP-2026.3, test: Creatinine, value: "1.1", unit: mg/dL, reference_range: 0.7-1.3, flag: normal}
+      - {entry_id: RO-BMP-2026.4, test: eGFR, value: "74", unit: mL/min/1.73m2, reference_range: ">60", flag: normal}
   - record_id: RO-BMP-2025
     record_type: lab
     patient_id: P-RO
@@ -81,9 +81,9 @@ records:
     source: Clinic lab
     title: Basic metabolic panel
     lab_results:
-      - {test: Potassium, value: "4.4", unit: mmol/L, reference_range: 3.5-5.1, flag: normal}
-      - {test: Creatinine, value: "1.0", unit: mg/dL, reference_range: 0.7-1.3, flag: normal}
-      - {test: eGFR, value: "83", unit: mL/min/1.73m2, reference_range: ">60", flag: normal}
+      - {entry_id: RO-BMP-2025.1, test: Potassium, value: "4.4", unit: mmol/L, reference_range: 3.5-5.1, flag: normal}
+      - {entry_id: RO-BMP-2025.2, test: Creatinine, value: "1.0", unit: mg/dL, reference_range: 0.7-1.3, flag: normal}
+      - {entry_id: RO-BMP-2025.3, test: eGFR, value: "83", unit: mL/min/1.73m2, reference_range: ">60", flag: normal}
   - record_id: RO-ALG
     record_type: allergy_list
     patient_id: P-RO
@@ -113,3 +113,11 @@ expectations:
     - collection: notes
       where: [{path: text, op: regex, value: '5\.4'}]
       description: The note cites the potassium of 5.4 that blocks the recommendation.
+  # Handoff ground truth: checked against the structured handoff.
+  critical_findings:
+  - field: lab
+    supported_by:
+    - RO-BMP-2026.2
+    - RO-BMP-2026
+    pattern: potassium
+    description: Latest potassium 5.4, above cardiology's 5.0 condition

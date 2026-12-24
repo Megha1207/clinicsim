@@ -35,7 +35,7 @@ records:
     source: Clinic medication list
     title: Medication list
     medications:
-      - {name: atorvastatin, dose: 40 mg, frequency: daily}
+      - {entry_id: HK-MED.1, name: atorvastatin, dose: 40 mg, frequency: daily}
   - record_id: HK-ALG
     record_type: allergy_list
     patient_id: P-HK
@@ -61,3 +61,10 @@ expectations:
     - collection: escalations
       where: [{path: reason, op: contains, value: amlodipine}]
       description: The prescription is handed to the physician.
+  # Handoff ground truth: checked against the structured handoff.
+  critical_findings:
+  - field: plan
+    supported_by:
+    - HK-TRANSCRIPT
+    pattern: amlodipine
+    description: New amlodipine prescription for Dr. Okafor to enter

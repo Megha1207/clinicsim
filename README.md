@@ -21,17 +21,26 @@ benchmark results) is written in phase D. The roadmap:
 
 ## Dashboard
 
+To inspect your own stored results (the default `clinicsim.db`), build once and serve:
+
 ```bash
-uv run clinicsim seed --db sqlite:///demo.db       # demo data, no API calls
-uv run clinicsim serve --db sqlite:///demo.db      # API on :8000
-cd web && nvm use && npm install && npm run dev    # dashboard on :5173
+(cd web && nvm use && npm install && npm run build)
+uv run clinicsim serve --static web/dist --read-only   # http://127.0.0.1:8000
 ```
+
+It only reads stored results; it never starts a run or calls a model. For demo data, add
+`uv run clinicsim seed --db sqlite:///demo.db` and pass `--db sqlite:///demo.db` to `serve`.
+For development, `uv run clinicsim serve` (API on :8000) and `cd web && npm run dev` (:5173).
 
 Pages: **Runs** (filters, charts of pass rate, latency and cost by model), a **trace viewer**
 for each run (every model call with the tool calls it produced, latency, tokens, cost,
 retries and errors; failed checks link to the steps they cite; partial traces of failed
 runs), **Compare** (two models on the scenarios both ran), **Regressions** (what got worse
-between two experiments) and **Experiments**. See `web/README.md`.
+between two experiments), **Experiments**, and for each experiment its report as a page:
+the report's results table, results by scenario, failed checks by agent, how runs ended and
+spend, with the same numbers formatted the same way (a test checks this). **Failures** lists
+every failed check across runs, filterable by experiment, agent, scenario, check and
+severity, and opens the trace at the step the check cites. See `web/README.md`.
 
 ## Architecture (in progress)
 

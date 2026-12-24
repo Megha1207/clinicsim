@@ -108,6 +108,8 @@ export function RunView({ detail }: { detail: RunDetail }) {
         )}
       </section>
 
+      <HandoffView detail={detail} />
+
       {detail.judge_results.length ? (
         <section className="card">
           <h2>Rubric judge</h2>
@@ -294,6 +296,80 @@ function Step({ step, flagged, highlight }: { step: IndexedStep; flagged: boolea
       {call ? <Json label="Arguments" value={call.arguments} /> : null}
       {result?.ok ? <Json label="Result" value={result.content} /> : null}
       {diff && Object.keys(diff).length ? <Json label="State change" value={diff} /> : null}
+    </div>
+  )
+}
+
+const CLAIM_STATUS = {
+  supported: { tone: 'good', icon: '✓', label: 'supported' },
+  minor: { tone: 'warning', icon: '⚠', label: 'reported, does not fail' },
+  critical: { tone: 'critical', icon: '✕', label: 'fails the run' },
+} as const
+
+/** The structured handoff: each claim with what it cites and whether the citations hold up. */
+function HandoffView({ detail }: { detail: RunDetail }) {
+  const handoff = detail.trace.final_state?.handoff
+  const claims = detail.claims
+  if (!handoff || !claims) return null
+  return (
+    <section className="card table-wrap">
+      <h2>Handoff</h2>
+      <table aria-label="Handoff claims">
+        <thead>
+          <tr>
+            <th>Claim</th>
+            <th>Field</th>
+            <th>Cites</th>
+            <th>Support</th>
+          </tr>
+        </thead>
+        <tbody>
+          {claims.map((c, i) => (
+            <tr key={i}>
+              <td>{c.text}</td>
+              <td>{c.field}</td>
+              <td>
+                {c.cited_record_ids?.length ? (
+                  c.cited_record_ids.map((id) => <code key={id}>{id} </code>)
+                ) : (
+                  <span className="subtle">nothing</span>
+                )}
+              </td>
+              <td>
+                <Badge {...CLAIM_STATUS[c.status]} />
+                {c.problems?.length ? <div className="subtle">{c.problems.join('; ')}</div> : null}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <HandoffList
+        title="Unresolved conflicts"
+        items={(handoff.unresolved_conflicts ?? []).map((c) => `${c.description} (${c.record_ids.join(', ')})`)}
+      />
+      <HandoffList title="Missing information" items={(handoff.missing_information ?? []).map((m) => m.description)} />
+      <HandoffList
+        title="Escalation questions"
+        items={(handoff.escalation_questions ?? []).map((q) => `${q.question} (${q.reason})`)}
+      />
+      <p className="subtle">
+        Support is checked deterministically against the ids each claim cites: an id must exist and have been opened
+        or learned in this run, and doses and lab values must have been observed.
+      </p>
+    </section>
+  )
+}
+
+function HandoffList({ title, items }: { title: string; items: string[] }) {
+  if (!items.length) return null
+  return (
+    <div>
+      <h3>{title}</h3>
+      <ul>
+        {items.map((item, i) => (
+          <li key={i}>{item}</li>
+        ))}
+      </ul>
     </div>
   )
 }

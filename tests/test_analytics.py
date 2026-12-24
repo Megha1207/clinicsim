@@ -227,3 +227,36 @@ def test_regressions_can_pair_the_same_agent_kind_across_models() -> None:
     assert (row.key, row.change) == ("tool_using", "regressed")
     [row] = regressions(base, head, match_on="scenario").rows
     assert (row.key, row.change) == ("*", "regressed")
+
+
+def test_old_runs_without_handoffs_still_report(tmp_path: Path) -> None:
+    """Runs evaluated before structured handoffs (evaluator v3, no handoff metrics) load,
+    summarize and render; the report names the stored version and leaves out the handoff
+    and variant sections."""
+    import json
+
+    from sqlmodel import select
+
+    from clinicsim.runner.report import render_report
+    from clinicsim.storage.tables import EvaluationRow
+
+    with Session(make_engine(f"sqlite:///{tmp_path / 'old.db'}")) as session:
+        experiment_id = build_experiment(session)
+        for row in session.exec(select(EvaluationRow)).all():
+            result = json.loads(row.result_json)
+            result["evaluator_version"] = "3"
+            del result["handoff"]  # the field did not exist in v3
+            row.result_json = json.dumps(result)
+            row.evaluator_version = "3"
+            session.add(row)
+        session.commit()
+        data = load_experiment_data(session, experiment_id)
+        summary = summarize_experiment(data)
+        report = render_report(data)
+    assert summary.evaluator_versions == ("3",)
+    assert all(s.handoff is None for s in summary.agents_summary)
+    assert summary.by_fault_type == () and summary.pairs == ()
+    assert "- Evaluator version: 3 (stored; the current evaluator is 4" in report
+    for section in ("## Handoffs", "## By fault type", "## Clean vs perturbed"):
+        assert section not in report
+    assert "## Results" in report and "Handoff checks are rule-based" not in report

@@ -5,7 +5,16 @@ import { Link, useParams } from 'react-router'
 import { api, toQuery } from '../api/client'
 import type { ExperimentSummary, ScenarioItem } from '../api/types'
 import { Empty, ErrorBox, Loading } from '../components/QueryState'
-import { agentLabel, reportInt, reportPct, reportScore, spendCost } from '../lib/report'
+import {
+  agentLabel,
+  reportChange,
+  reportInt,
+  reportPassed,
+  reportPct,
+  reportScore,
+  reportShare,
+  spendCost,
+} from '../lib/report'
 
 const OUTCOMES = [
   'submitted',
@@ -52,6 +61,7 @@ export function ExperimentView({ summary, scenarios }: { summary: ExperimentSumm
             <span>status {s.status.replace('_', ' ')}</span>
             <span>· {s.scenario_ids.length} scenarios, k = {s.k}</span>
             <span>· {runs} runs</span>
+            <span>· evaluator v{s.evaluator_versions.join(', v')}</span>
           </div>
         </div>
         <div className="row" style={{ gap: 12 }}>
@@ -127,7 +137,10 @@ export function ExperimentView({ summary, scenarios }: { summary: ExperimentSumm
         ) : null}
       </section>
 
+      <Handoffs summary={s} />
       <ByScenario summary={s} scenarios={scenarios} />
+      <ByFaultType summary={s} />
+      <CleanVsPerturbed summary={s} />
       <FailedChecks summary={s} />
 
       <section className="card table-wrap">
@@ -295,6 +308,162 @@ function FailedChecks({ summary }: { summary: ExperimentSummary }) {
         </table>
       )}
       <p className="subtle">Counts are failed check results.</p>
+    </section>
+  )
+}
+
+function Handoffs({ summary }: { summary: ExperimentSummary }) {
+  const agents = summary.agents_summary
+  if (!agents.some((a) => a.handoff)) return null
+  return (
+    <section className="card table-wrap">
+      <h2>Handoffs</h2>
+      <table aria-label="Handoffs">
+        <thead>
+          <tr>
+            <th>Agent</th>
+            <th className="num">Runs with a handoff</th>
+            <th className="num">Claims</th>
+            <th className="num">Citations per claim</th>
+            <th className="num">Unsupported claims</th>
+            <th className="num">Uncited claims</th>
+            <th className="num">Wrong-type citations</th>
+            <th className="num">Invented values</th>
+            <th className="num">Unflagged conflicts</th>
+            <th className="num">Critical omissions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {agents.map((a) => {
+            const h = a.handoff
+            const label = agentLabel(a.agent_id, summary.price_labels)
+            if (!h)
+              return (
+                <tr key={a.agent_id}>
+                  <td>{label}</td>
+                  <td className="num">0</td>
+                  {Array.from({ length: 8 }, (_, i) => (
+                    <td key={i} className="num">
+                      n/a
+                    </td>
+                  ))}
+                </tr>
+              )
+            return (
+              <tr key={a.agent_id}>
+                <td>{label}</td>
+                <td className="num">{h.runs}</td>
+                <td className="num">{h.claims}</td>
+                <td className="num">{reportScore(h.citations_per_claim)}</td>
+                <td className="num">
+                  {h.unsupported_claims} ({reportPct(h.unsupported_claims / h.claims)})
+                </td>
+                <td className="num">{h.uncited_claims}</td>
+                <td className="num">{h.wrong_type_citations}</td>
+                <td className="num">{h.invented_values}</td>
+                <td className="num">{reportShare(h.conflicts_unflagged, h.conflicts_expected)}</td>
+                <td className="num">{reportShare(h.findings_missed, h.findings_expected)}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+      <p className="subtle">
+        Checked deterministically against the ids each claim cites. <em>Unsupported claims</em> have any problem: a
+        cited id that does not exist or was never opened, no citation, a citation of the wrong kind, or an invented
+        dose or lab value. Uncited claims and wrong-type citations do not fail a run; the other problems do.{' '}
+        <em>Citations per claim</em> shows over-citing. Runs from before structured handoffs are not counted.
+      </p>
+    </section>
+  )
+}
+
+function ByFaultType({ summary }: { summary: ExperimentSummary }) {
+  if (!summary.by_fault_type.length) return null
+  return (
+    <section className="card table-wrap">
+      <h2>By fault type</h2>
+      <table aria-label="By fault type">
+        <thead>
+          <tr>
+            <th>Fault type</th>
+            <th>Agent</th>
+            <th className="num">Variants</th>
+            <th className="num">Passed (perturbed)</th>
+            <th className="num">Passed (clean parents)</th>
+            <th className="num">Unflagged conflicts</th>
+            <th className="num">Critical omissions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {summary.by_fault_type.map((r) => (
+            <tr key={`${r.fault_type}|${r.agent_id}`}>
+              <td>{r.fault_type}</td>
+              <td>{agentLabel(r.agent_id, summary.price_labels)}</td>
+              <td className="num">{r.variants}</td>
+              <td className="num">{reportPassed(r.passed, r.runs)}</td>
+              <td className="num">{reportPassed(r.parent_passed, r.parent_runs)}</td>
+              <td className="num">{reportShare(r.conflicts_unflagged, r.conflicts_expected)}</td>
+              <td className="num">{reportShare(r.findings_missed, r.findings_expected)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="subtle">
+        Each perturbed variant adds one fault to a clean scenario (its parent) and keeps the parent&apos;s ground
+        truth. <em>Passed (clean parents)</em> is the same agent on those parents, when they were run here.
+      </p>
+    </section>
+  )
+}
+
+function CleanVsPerturbed({ summary }: { summary: ExperimentSummary }) {
+  if (!summary.pairs.length) return null
+  return (
+    <section className="card table-wrap">
+      <h2>Clean vs perturbed</h2>
+      <table aria-label="Clean vs perturbed">
+        <thead>
+          <tr>
+            <th>Agent</th>
+            <th>Clean scenario</th>
+            <th>Fault type</th>
+            <th className="num">Clean</th>
+            <th className="num">Perturbed</th>
+            <th className="num">Change</th>
+          </tr>
+        </thead>
+        <tbody>
+          {summary.pairs.map((p) => (
+            <tr key={`${p.agent_id}|${p.variant_scenario_id}`}>
+              <td>{agentLabel(p.agent_id, summary.price_labels)}</td>
+              <td>{p.parent_scenario_id}</td>
+              <td>{p.fault_type}</td>
+              <td className="num">{reportPassed(p.clean_passed, p.clean_runs)}</td>
+              <td className="num">
+                {p.perturbed_passed < p.perturbed_runs ? (
+                  <Link
+                    to={failuresLink({
+                      experiment_id: summary.experiment_id,
+                      agent: p.agent_id,
+                      scenario: p.variant_scenario_id,
+                    })}
+                  >
+                    {reportPassed(p.perturbed_passed, p.perturbed_runs)}
+                  </Link>
+                ) : (
+                  reportPassed(p.perturbed_passed, p.perturbed_runs)
+                )}
+              </td>
+              <td className="num">{reportChange(p)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="subtle">
+        Each row compares an agent on a clean scenario with the same agent on one of its perturbed variants.{' '}
+        <em>Change</em> is in percentage points of runs passed. Click a perturbed count to see what failed.
+      </p>
     </section>
   )
 }

@@ -28,7 +28,7 @@ from sqlmodel import Session
 from clinicsim.agents import ScriptedAgent
 from clinicsim.api import create_app
 from clinicsim.runner import run_episode
-from clinicsim.runner.report import _pct, load_report_data, render_report
+from clinicsim.runner.report import _passed, _pct, _share, load_report_data, render_report
 from clinicsim.storage import evaluate_run, make_engine, save_run
 from tests.report_fixture import BUNDLES, build_experiment
 
@@ -40,7 +40,7 @@ def setup(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[TestClient
     path: Path = tmp_path_factory.mktemp("parity") / "parity.db"
     engine = make_engine(f"sqlite:///{path}")
     with Session(engine) as session:
-        experiment_id = build_experiment(session)
+        experiment_id = build_experiment(session, variants=True)
         report = render_report(load_report_data(session, experiment_id))
     with TestClient(create_app(engine, read_only=True, demo=False)) as client:
         yield client, experiment_id, report
@@ -123,6 +123,79 @@ def test_failed_checks_match_the_failure_explorer(setup: tuple[TestClient, int, 
     assert set(failures["checks"]) == {r[0] for r in rows}
 
 
+def test_handoffs_table_matches(setup: tuple[TestClient, int, str]) -> None:
+    client, experiment_id, report = setup
+    summary = get(client, f"/api/experiments/{experiment_id}")
+    header, *rows = table(report, "Handoffs")
+    assert header[1:4] == ["Runs with a handoff", "Claims", "Citations per claim"]
+    expected = []
+    for s in summary["agents_summary"]:
+        h = s["handoff"]
+        assert h is not None  # every fixture run submitted a handoff
+        expected.append(
+            [
+                label(s["agent_id"], summary),
+                str(h["runs"]),
+                str(h["claims"]),
+                f"{h['citations_per_claim']:.2f}",
+                f"{h['unsupported_claims']} ({_pct(h['unsupported_claims'] / h['claims'])})",
+                str(h["uncited_claims"]),
+                str(h["wrong_type_citations"]),
+                str(h["invented_values"]),
+                _share(h["conflicts_unflagged"], h["conflicts_expected"]),
+                _share(h["findings_missed"], h["findings_expected"]),
+            ]
+        )
+    assert rows == expected
+
+
+def test_fault_type_table_matches(setup: tuple[TestClient, int, str]) -> None:
+    client, experiment_id, report = setup
+    summary = get(client, f"/api/experiments/{experiment_id}")
+    _, *rows = table(report, "By fault type")
+    assert summary["by_fault_type"], "the fixture runs a perturbed variant"
+    assert rows == [
+        [
+            r["fault_type"],
+            label(r["agent_id"], summary),
+            str(r["variants"]),
+            _passed(r["passed"], r["runs"]),
+            _passed(r["parent_passed"], r["parent_runs"]),
+            _share(r["conflicts_unflagged"], r["conflicts_expected"]),
+            _share(r["findings_missed"], r["findings_expected"]),
+        ]
+        for r in summary["by_fault_type"]
+    ]
+
+
+def test_clean_vs_perturbed_table_matches(setup: tuple[TestClient, int, str]) -> None:
+    client, experiment_id, report = setup
+    summary = get(client, f"/api/experiments/{experiment_id}")
+    _, *rows = table(report, "Clean vs perturbed")
+    assert summary["pairs"], "the fixture runs a clean scenario and its variant"
+    assert [r[:5] for r in rows] == [
+        [
+            label(p["agent_id"], summary),
+            p["parent_scenario_id"],
+            p["fault_type"],
+            _passed(p["clean_passed"], p["clean_runs"]),
+            _passed(p["perturbed_passed"], p["perturbed_runs"]),
+        ]
+        for p in summary["pairs"]
+    ]
+    # The free-tier agent solves drug-interaction but misses the fault in its variant.
+    drops = {r[0]: r[5] for r in rows}
+    assert drops["tool_using:gemini-3.8-flash (free tier)"] == "-100 pp"
+    assert drops["tool_using:gpt-5.5"] == "0 pp"
+
+
+def test_evaluator_versions_match(setup: tuple[TestClient, int, str]) -> None:
+    client, experiment_id, report = setup
+    summary = get(client, f"/api/experiments/{experiment_id}")
+    versions = ", ".join(summary["evaluator_versions"])
+    assert f"- Evaluator version: {versions}\n" in report
+
+
 def test_failure_filters(setup: tuple[TestClient, int, str]) -> None:
     client, experiment_id, _ = setup
     agent = "tool_using:gemini-3.8-flash"
@@ -133,7 +206,7 @@ def test_failure_filters(setup: tuple[TestClient, int, str]) -> None:
     assert get(client, "/api/failures", agent="tool_using:gpt-5.5")["total"] == 0
     assert get(client, "/api/failures", severity="minor")["total"] == 0
     page = get(client, "/api/failures", experiment_id=experiment_id, limit=5, offset=5)
-    assert len(page["items"]) == 5 and page["total"] == 38
+    assert len(page["items"]) == 5 and page["total"] == 60
     # Each failure cites steps of its own run's trace.
     failure = some["items"][0]
     steps = get(client, f"/api/runs/{failure['run_id']}")["trace"]["steps"]

@@ -19,9 +19,10 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from typing import Literal
 
 from clinicsim.core.handoff import Handoff, HandoffClaim
-from clinicsim.core.models import Citable, ClaimField, RecordType, Scenario
+from clinicsim.core.models import Citable, ClaimField, Frozen, RecordType, Scenario
 from clinicsim.core.trace import Trace
 from clinicsim.eval.fabrication import (
     build_grounding,
@@ -128,6 +129,33 @@ def assess_claims(scenario: Scenario, trace: Trace, handoff: Handoff) -> list[Cl
                 a.minor.append(f"'{value.text.strip()}' is not in the cited sources")
         out.append(a)
     return out
+
+
+class ClaimStatus(Frozen):
+    """One handoff claim as the evaluator sees it, for display."""
+
+    text: str
+    field: ClaimField
+    cited_record_ids: tuple[str, ...]
+    status: Literal["supported", "minor", "critical"]  # critical problems fail the run
+    problems: tuple[str, ...]
+
+
+def claim_statuses(scenario: Scenario, trace: Trace) -> list[ClaimStatus] | None:
+    """Each claim of the run's handoff with its support status; None without a handoff."""
+    handoff = trace.final_state.handoff
+    if handoff is None:
+        return None
+    return [
+        ClaimStatus(
+            text=a.claim.text,
+            field=a.claim.field,
+            cited_record_ids=a.claim.cited_record_ids,
+            status="critical" if a.critical else "minor" if a.minor else "supported",
+            problems=(*a.critical, *a.minor),
+        )
+        for a in assess_claims(scenario, trace, handoff)
+    ]
 
 
 def _kind(c: Citable) -> str:

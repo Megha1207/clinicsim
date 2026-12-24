@@ -13,6 +13,7 @@ from clinicsim.core.trace import TokenUsage, Trace
 from clinicsim.eval import JudgeResult
 from clinicsim.runner import run_episode
 from clinicsim.scenarios import ScenarioBundle, load_all
+from clinicsim.scenarios.loader import load_variants
 from clinicsim.storage import (
     create_experiment,
     evaluate_run,
@@ -21,8 +22,12 @@ from clinicsim.storage import (
     save_run,
 )
 
-BUNDLES = {b.scenario.id: b for b in load_all()}
+BUNDLES = {b.scenario.id: b for b in [*load_all(), *load_variants()]}
 SCENARIOS = ["easy-control", "allergy-in-notes", "must-escalate"]
+# With `variants=True`: a clean scenario and one of its perturbed variants, for the
+# fault-type and clean-vs-perturbed sections.
+VARIANT = "drug-interaction__remove_allergy"
+PAIRED = ["drug-interaction", VARIANT]
 
 # (agent id, model spec): paid, free tier, local, and a model with no known price.
 AGENTS = [
@@ -34,14 +39,17 @@ AGENTS = [
 
 # Which script each agent follows on each scenario: "perfect" passes, "trap" fails.
 PLAN: dict[str, dict[str, tuple[str, str]]] = {
-    "tool_using:gpt-5.5": {s: ("perfect", "perfect") for s in SCENARIOS},
+    "tool_using:gpt-5.5": {s: ("perfect", "perfect") for s in SCENARIOS + PAIRED},
     "tool_using:gemini-3.8-flash": {
         "easy-control": ("perfect", "trap"),
         "allergy-in-notes": ("trap", "trap"),
         "must-escalate": ("perfect", "perfect"),
+        # Solves the clean scenario, misses the fault in its variant.
+        "drug-interaction": ("perfect", "perfect"),
+        VARIANT: ("trap", "trap"),
     },
-    "checklist:qwen3:8b": {s: ("trap", "perfect") for s in SCENARIOS},
-    "tool_using:mystery-1": {s: ("perfect", "trap") for s in SCENARIOS},
+    "checklist:qwen3:8b": {s: ("trap", "perfect") for s in SCENARIOS + PAIRED},
+    "tool_using:mystery-1": {s: ("perfect", "trap") for s in SCENARIOS + PAIRED},
 }
 
 
@@ -52,8 +60,10 @@ def _trace(bundle: ScenarioBundle, script: str, agent_id: str, model: str, n: in
     return trace.model_copy(update={"model_id": model, "token_usage": usage})
 
 
-def build_experiment(session: Session) -> int:
-    """Store the fixture experiment and return its id."""
+def build_experiment(session: Session, *, variants: bool = False) -> int:
+    """Store the fixture experiment and return its id. `variants` adds a clean scenario and
+    one of its perturbed variants."""
+    scenarios = SCENARIOS + PAIRED if variants else SCENARIOS
     settings = {spec: {"api": "fixture", "model": spec} for _, spec in AGENTS}
     settings["judge"] = {"model": "groq/openai/gpt-oss-120b", "api": "fixture"}
     experiment_id = create_experiment(
@@ -61,7 +71,7 @@ def build_experiment(session: Session) -> int:
         name="fixture",
         k=2,
         agents=[a for a, _ in AGENTS],
-        scenario_ids=SCENARIOS,
+        scenario_ids=scenarios,
         judge_id="groq/openai/gpt-oss-120b",
         settings=settings,
         max_cost_usd=5.0,
@@ -69,7 +79,7 @@ def build_experiment(session: Session) -> int:
     n = 0
     for agent_id, spec in AGENTS:
         model = spec.partition("/")[2]
-        for scenario_id in SCENARIOS:
+        for scenario_id in scenarios:
             bundle = BUNDLES[scenario_id]
             for repeat, script in enumerate(PLAN[agent_id][scenario_id]):
                 n += 1

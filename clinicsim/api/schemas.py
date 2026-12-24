@@ -17,6 +17,7 @@ from clinicsim.analytics.compare import RunSetStats
 from clinicsim.analytics.failures import FailureRow
 from clinicsim.core.trace import LLMCall, Trace
 from clinicsim.eval import EvaluationResult, JudgeResult
+from clinicsim.eval.handoff import ClaimStatus
 
 T = TypeVar("T")
 
@@ -72,6 +73,9 @@ class RunDetail(BaseModel):
     evaluation: EvaluationResult | None  # None for runs that did not complete
     judge_results: list[JudgeResult]
     judge_calls: list[LLMCall]  # the rubric judge's model calls, kept apart from the agent's
+    # The structured handoff's claims with their support status, by the current evaluator;
+    # None for runs without a handoff (including every run from before handoffs existed).
+    claims: list[ClaimStatus] | None = None
 
 
 class GroupStats(BaseModel):

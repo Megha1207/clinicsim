@@ -23,7 +23,7 @@ GENERATED = dt.datetime(2026, 12, 1, 12, 0, tzinfo=dt.UTC)
 
 def test_report_matches_the_golden_file(tmp_path: Path) -> None:
     with Session(make_engine(f"sqlite:///{tmp_path / 'g.db'}")) as session:
-        experiment_id = build_experiment(session)
+        experiment_id = build_experiment(session, variants=True)
         report = render_report(load_report_data(session, experiment_id), generated=GENERATED)
     if os.environ.get("CLINICSIM_UPDATE_GOLDEN"):
         GOLDEN.write_text(report)

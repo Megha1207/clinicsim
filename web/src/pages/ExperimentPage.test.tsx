@@ -61,6 +61,9 @@ describe('experiment page matches the report', () => {
     ['Failed checks by agent', 'Failed checks by agent'],
     ['How runs ended', 'How runs ended'],
     ['Spend', 'Spend'],
+    ['Handoffs', 'Handoffs'],
+    ['By fault type', 'By fault type'],
+    ['Clean vs perturbed', 'Clean vs perturbed'],
   ])('%s table', (pageName, reportHeading) => {
     show()
     expect(pageTable(pageName)).toEqual(reportTable(reportHeading))
@@ -83,6 +86,27 @@ describe('experiment page matches the report', () => {
       '/failures?experiment_id=1&agent=tool_using%3Agemini-3.8-flash&scenario=allergy-in-notes',
     )
     expect(screen.getByText(/tool_using:mystery-1 on must-escalate: 1\/2 runs evaluated/)).toBeInTheDocument()
+  })
+
+  it('links a perturbed count with failures to the failure explorer', () => {
+    show()
+    const table = screen.getByRole('table', { name: 'Clean vs perturbed' })
+    const link = within(table).getByRole('link', { name: '0/2 (0%)' })
+    expect(link).toHaveAttribute(
+      'href',
+      '/failures?experiment_id=1&agent=tool_using%3Agemini-3.8-flash&scenario=drug-interaction__remove_allergy',
+    )
+  })
+
+  it('leaves out handoff and variant sections for old experiments', () => {
+    show({
+      ...summary,
+      agents_summary: summary.agents_summary.map((a) => ({ ...a, handoff: null })),
+      by_fault_type: [],
+      pairs: [],
+    })
+    for (const name of ['Handoffs', 'By fault type', 'Clean vs perturbed'])
+      expect(screen.queryByRole('table', { name })).not.toBeInTheDocument()
   })
 
   it('says so when no group is complete', () => {

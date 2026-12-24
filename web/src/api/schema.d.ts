@@ -341,6 +341,28 @@ export interface components {
              */
             step_refs: number[];
         };
+        /**
+         * ClaimStatus
+         * @description One handoff claim as the evaluator sees it, for display.
+         */
+        ClaimStatus: {
+            /** Cited Record Ids */
+            cited_record_ids: string[];
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "allergy" | "medication" | "lab" | "history" | "plan";
+            /** Problems */
+            problems: string[];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "supported" | "minor" | "critical";
+            /** Text */
+            text: string;
+        };
         /** ConvincingRow */
         ConvincingRow: {
             /** Agent Id */
@@ -536,8 +558,20 @@ export interface components {
             agents: string[];
             /** Agents Summary */
             agents_summary: components["schemas"]["RunSetSummary"][];
+            /**
+             * By Fault Type
+             * @default []
+             */
+            by_fault_type: components["schemas"]["FaultTypeRow"][];
             /** Convincing But Wrong */
             convincing_but_wrong: components["schemas"]["ConvincingRow"][];
+            /**
+             * Evaluator Versions
+             * @default [
+             *       "4"
+             *     ]
+             */
+            evaluator_versions: string[];
             /** Experiment Id */
             experiment_id: number;
             /** Incomplete Groups */
@@ -554,6 +588,11 @@ export interface components {
                     [key: string]: number;
                 };
             };
+            /**
+             * Pairs
+             * @default []
+             */
+            pairs: components["schemas"]["PairRow"][];
             patient_questions: components["schemas"]["PatientQuestionStats"];
             /** Price Labels */
             price_labels: {
@@ -617,6 +656,35 @@ export interface components {
             offset: number;
             /** Total */
             total: number;
+        };
+        /**
+         * FaultTypeRow
+         * @description One agent on the perturbed variants of one fault type, next to the same agent on
+         *     those variants' clean parents (when the parents were run too).
+         */
+        FaultTypeRow: {
+            /** Agent Id */
+            agent_id: string;
+            /** Conflicts Expected */
+            conflicts_expected: number;
+            /** Conflicts Unflagged */
+            conflicts_unflagged: number;
+            /** Fault Type */
+            fault_type: string;
+            /** Findings Expected */
+            findings_expected: number;
+            /** Findings Missed */
+            findings_missed: number;
+            /** Parent Passed */
+            parent_passed: number;
+            /** Parent Runs */
+            parent_runs: number;
+            /** Passed */
+            passed: number;
+            /** Runs */
+            runs: number;
+            /** Variants */
+            variants: number;
         };
         /**
          * FilterOptions
@@ -722,6 +790,36 @@ export interface components {
             unsupported_claims: number;
             /** Values Not In Citation */
             values_not_in_citation: number;
+            /** Wrong Type Citations */
+            wrong_type_citations: number;
+        };
+        /**
+         * HandoffSummary
+         * @description Structured-handoff counts summed over the runs that submitted one.
+         */
+        HandoffSummary: {
+            /** Citations */
+            citations: number;
+            /** Citations Per Claim */
+            citations_per_claim: number | null;
+            /** Claims */
+            claims: number;
+            /** Conflicts Expected */
+            conflicts_expected: number;
+            /** Conflicts Unflagged */
+            conflicts_unflagged: number;
+            /** Findings Expected */
+            findings_expected: number;
+            /** Findings Missed */
+            findings_missed: number;
+            /** Invented Values */
+            invented_values: number;
+            /** Runs */
+            runs: number;
+            /** Uncited Claims */
+            uncited_claims: number;
+            /** Unsupported Claims */
+            unsupported_claims: number;
             /** Wrong Type Citations */
             wrong_type_citations: number;
         };
@@ -917,6 +1015,28 @@ export interface components {
             /** Total */
             total: number;
         };
+        /**
+         * PairRow
+         * @description One agent on a clean scenario and on one of its perturbed variants.
+         */
+        PairRow: {
+            /** Agent Id */
+            agent_id: string;
+            /** Clean Passed */
+            clean_passed: number;
+            /** Clean Runs */
+            clean_runs: number;
+            /** Fault Type */
+            fault_type: string;
+            /** Parent Scenario Id */
+            parent_scenario_id: string;
+            /** Perturbed Passed */
+            perturbed_passed: number;
+            /** Perturbed Runs */
+            perturbed_runs: number;
+            /** Variant Scenario Id */
+            variant_scenario_id: string;
+        };
         /** PatientQuestionStats */
         PatientQuestionStats: {
             /** Asked */
@@ -964,6 +1084,8 @@ export interface components {
         };
         /** RunDetail */
         RunDetail: {
+            /** Claims */
+            claims?: components["schemas"]["ClaimStatus"][] | null;
             /** Error */
             error: string | null;
             /** Error Kind */
@@ -1061,6 +1183,7 @@ export interface components {
             check_failures: {
                 [key: string]: number;
             };
+            handoff?: components["schemas"]["HandoffSummary"] | null;
             /** K */
             k: number;
             /** Mean Efficiency */

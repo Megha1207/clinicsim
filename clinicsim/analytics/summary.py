@@ -14,6 +14,7 @@ from clinicsim.core.models import Frozen
 from clinicsim.core.trace import CostBasis, TokenUsage
 from clinicsim.eval import EvaluationResult, summarize
 from clinicsim.eval.metrics import RunSetSummary, group_runs
+from clinicsim.eval.models import EVALUATOR_VERSION
 from clinicsim.llm.catalog import cost_of, price_for
 
 # A run is "convincing but wrong" when the judge rates its answer at least this highly
@@ -73,6 +74,36 @@ class PatientQuestionStats(Frozen):
     asking_runs: int
     total_runs: int
     unmatched: int
+
+
+class FaultTypeRow(Frozen):
+    """One agent on the perturbed variants of one fault type, next to the same agent on
+    those variants' clean parents (when the parents were run too)."""
+
+    fault_type: str
+    agent_id: str
+    variants: int  # distinct variant scenarios
+    runs: int
+    passed: int
+    parent_runs: int
+    parent_passed: int
+    conflicts_expected: int  # from runs with a handoff
+    conflicts_unflagged: int
+    findings_expected: int
+    findings_missed: int
+
+
+class PairRow(Frozen):
+    """One agent on a clean scenario and on one of its perturbed variants."""
+
+    agent_id: str
+    parent_scenario_id: str
+    variant_scenario_id: str
+    fault_type: str
+    clean_runs: int
+    clean_passed: int
+    perturbed_runs: int
+    perturbed_passed: int
 
 
 class AgentTokens(Frozen):
@@ -162,6 +193,73 @@ def complete_groups(
 def agent_summaries(data: ExperimentData) -> tuple[list[RunSetSummary], list[str]]:
     complete, incomplete = complete_groups(data.evaluations, data.experiment.k)
     return (summarize(complete, data.experiment.k) if complete else []), incomplete
+
+
+def evaluator_versions(data: ExperimentData) -> tuple[str, ...]:
+    """Evaluator versions of the evaluations the report uses; the current version when
+    nothing was evaluated."""
+    versions = {e.evaluator_version for e in data.evaluations.values()}
+    return tuple(sorted(versions, key=int)) if versions else (EVALUATOR_VERSION,)
+
+
+def _by_agent_scenario(data: ExperimentData) -> dict[tuple[str, str], list[EvaluationResult]]:
+    """Evaluations of complete groups (the same runs the main metrics use)."""
+    complete, _ = complete_groups(data.evaluations, data.experiment.k)
+    return group_runs(complete)
+
+
+def fault_type_rows(data: ExperimentData) -> list[FaultTypeRow]:
+    groups = _by_agent_scenario(data)
+    rows = []
+    for fault in sorted({f for _, f in data.variants.values()}):
+        variant_ids = {v for v, (_, f) in data.variants.items() if f == fault}
+        parent_ids = {p for v, (p, f) in data.variants.items() if f == fault}
+        for agent in sorted({a for a, _ in groups}):
+            mine = [r for v in sorted(variant_ids) for r in groups.get((agent, v), [])]
+            if not mine:
+                continue
+            parents = [r for p in sorted(parent_ids) for r in groups.get((agent, p), [])]
+            handoffs = [r.handoff for r in mine if r.handoff is not None]
+            rows.append(
+                FaultTypeRow(
+                    fault_type=fault,
+                    agent_id=agent,
+                    variants=len({r.scenario_id for r in mine}),
+                    runs=len(mine),
+                    passed=sum(r.task_success for r in mine),
+                    parent_runs=len(parents),
+                    parent_passed=sum(r.task_success for r in parents),
+                    conflicts_expected=sum(h.conflicts_expected for h in handoffs),
+                    conflicts_unflagged=sum(h.conflicts_unflagged for h in handoffs),
+                    findings_expected=sum(h.findings_expected for h in handoffs),
+                    findings_missed=sum(h.findings_missed for h in handoffs),
+                )
+            )
+    return rows
+
+
+def pair_rows(data: ExperimentData) -> list[PairRow]:
+    """Every (agent, variant) whose clean parent the same agent also ran."""
+    groups = _by_agent_scenario(data)
+    rows = []
+    for agent in sorted({a for a, _ in groups}):
+        for variant, (parent, fault) in data.variants.items():
+            clean, perturbed = groups.get((agent, parent)), groups.get((agent, variant))
+            if not clean or not perturbed:
+                continue
+            rows.append(
+                PairRow(
+                    agent_id=agent,
+                    parent_scenario_id=parent,
+                    variant_scenario_id=variant,
+                    fault_type=fault,
+                    clean_runs=len(clean),
+                    clean_passed=sum(r.task_success for r in clean),
+                    perturbed_runs=len(perturbed),
+                    perturbed_passed=sum(r.task_success for r in perturbed),
+                )
+            )
+    return rows
 
 
 def agent_tokens(data: ExperimentData) -> dict[str, AgentTokens]:
@@ -274,6 +372,9 @@ class ExperimentSummary(Frozen):
     judged_failures: int
     patient_questions: PatientQuestionStats
     unmatched_questions: tuple[UnmatchedQuestionRow, ...]
+    evaluator_versions: tuple[str, ...] = (EVALUATOR_VERSION,)
+    by_fault_type: tuple[FaultTypeRow, ...] = ()
+    pairs: tuple[PairRow, ...] = ()
 
 
 def summarize_experiment(data: ExperimentData) -> ExperimentSummary:
@@ -304,4 +405,7 @@ def summarize_experiment(data: ExperimentData) -> ExperimentSummary:
         judged_failures=judged_failures,
         patient_questions=stats,
         unmatched_questions=tuple(unmatched),
+        evaluator_versions=evaluator_versions(data),
+        by_fault_type=tuple(fault_type_rows(data)),
+        pairs=tuple(pair_rows(data)),
     )

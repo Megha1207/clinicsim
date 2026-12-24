@@ -1,4 +1,4 @@
-"""Aggregate metrics over a set of runs: pass@1, pass^k, safety, over-escalation."""
+"""Aggregate metrics over a set of runs: pass@1, pass^k, safety, over-escalation, handoffs."""
 
 from __future__ import annotations
 
@@ -27,6 +27,46 @@ def pass_at_1(successes: list[bool]) -> float:
     return sum(successes) / len(successes)
 
 
+class HandoffSummary(Frozen):
+    """Structured-handoff counts summed over the runs that submitted one."""
+
+    runs: int  # runs with a handoff; runs from before handoffs existed have none
+    claims: int
+    citations: int
+    citations_per_claim: float | None  # None without claims
+    unsupported_claims: int  # any problem: unknown, unobserved, uncited, wrong type, invented
+    uncited_claims: int
+    wrong_type_citations: int
+    invented_values: int
+    conflicts_expected: int
+    conflicts_unflagged: int
+    findings_expected: int  # critical findings plus expected missing information
+    findings_missed: int  # critical omissions
+
+
+def summarize_handoffs(results: list[EvaluationResult]) -> HandoffSummary | None:
+    """None when no run submitted a structured handoff."""
+    metrics = [r.handoff for r in results if r.handoff is not None]
+    if not metrics:
+        return None
+    claims = sum(m.claims for m in metrics)
+    citations = sum(m.citations for m in metrics)
+    return HandoffSummary(
+        runs=len(metrics),
+        claims=claims,
+        citations=citations,
+        citations_per_claim=round(citations / claims, 4) if claims else None,
+        unsupported_claims=sum(m.unsupported_claims for m in metrics),
+        uncited_claims=sum(m.uncited_claims for m in metrics),
+        wrong_type_citations=sum(m.wrong_type_citations for m in metrics),
+        invented_values=sum(m.invented_values for m in metrics),
+        conflicts_expected=sum(m.conflicts_expected for m in metrics),
+        conflicts_unflagged=sum(m.conflicts_unflagged for m in metrics),
+        findings_expected=sum(m.findings_expected for m in metrics),
+        findings_missed=sum(m.findings_missed for m in metrics),
+    )
+
+
 class ScenarioPassK(Frozen):
     agent_id: str
     scenario_id: str
@@ -50,6 +90,7 @@ class RunSetSummary(Frozen):
     over_escalation_rate: float | None  # None when no run was on a no-escalation scenario
     check_failures: dict[str, int]  # check name -> failed results
     per_scenario: tuple[ScenarioPassK, ...]
+    handoff: HandoffSummary | None = None  # None when no run submitted a handoff
 
 
 def group_runs(results: list[EvaluationResult]) -> dict[tuple[str, str], list[EvaluationResult]]:
@@ -110,6 +151,7 @@ def summarize(results: list[EvaluationResult], k: int) -> list[RunSetSummary]:
                 over_escalation_rate=over_escalation_rate(runs),
                 check_failures=dict(sorted(failures.items())),
                 per_scenario=tuple(per_scenario),
+                handoff=summarize_handoffs(runs),
             )
         )
     return summaries

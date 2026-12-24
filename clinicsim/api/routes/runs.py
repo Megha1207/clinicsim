@@ -11,6 +11,8 @@ from clinicsim.analytics import RunFacts, RunFilter, load_run_facts
 from clinicsim.api.deps import SessionDep
 from clinicsim.api.routes.experiments import experiment_items
 from clinicsim.api.schemas import FilterOptions, Page, RunDetail
+from clinicsim.core.models import Scenario
+from clinicsim.eval.handoff import claim_statuses
 from clinicsim.storage import get_run, judge_results, latest_evaluation, llm_calls, load_trace
 from clinicsim.storage.tables import ScenarioRow
 
@@ -85,6 +87,12 @@ def run_detail(run_id: int, session: SessionDep) -> RunDetail:
         raise HTTPException(status_code=404, detail=f"run {run_id} not found") from exc
     [facts] = load_run_facts(session, run_ids=[run_id], include_superseded=True)
     scenario = session.get(ScenarioRow, (run.scenario_id, run.scenario_version))
+    trace = load_trace(session, run_id)
+    claims = (
+        claim_statuses(Scenario.model_validate_json(scenario.scenario_json), trace)
+        if scenario is not None
+        else None
+    )
     return RunDetail(
         run=facts,
         scenario_title=scenario.title if scenario else run.scenario_id,
@@ -92,8 +100,9 @@ def run_detail(run_id: int, session: SessionDep) -> RunDetail:
         error_kind=run.error_kind,
         error=run.error,
         superseded_by=run.superseded_by,
-        trace=load_trace(session, run_id),
+        trace=trace,
         evaluation=latest_evaluation(session, run_id) if run.status == "completed" else None,
         judge_results=judge_results(session, run_id),
         judge_calls=[c for c in llm_calls(session, run_id) if c.role == "judge"],
+        claims=claims,
     )

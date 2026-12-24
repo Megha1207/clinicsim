@@ -148,3 +148,35 @@ def test_scenarios(client: TestClient) -> None:
 def test_openapi_schema_is_served(client: TestClient) -> None:
     schema = get(client, "/openapi.json")
     assert "/api/runs/{run_id}" in schema["paths"]
+
+
+def test_run_detail_shows_each_claim_with_its_support(client: TestClient) -> None:
+    runs = get(client, "/api/runs", agent="tool_using:gpt-5.5", scenario="allergy-in-notes")
+    detail = get(client, f"/api/runs/{runs['items'][0]['run_id']}")
+    handoff = detail["trace"]["final_state"]["handoff"]
+    claims = detail["claims"]
+    assert [c["text"] for c in claims] == [c["text"] for c in handoff["claims"]]
+    assert {c["status"] for c in claims} == {"supported"} and not any(c["problems"] for c in claims)
+    assert claims[0]["cited_record_ids"] == ["DW-ED-2023", "DW-F-REACTION"]
+
+
+def test_run_detail_has_no_claims_for_a_run_without_a_handoff(tmp_path: Path) -> None:
+    """Runs from before structured handoffs: the trace has no handoff, so no claims."""
+    from clinicsim.agents import ScriptedAgent
+    from clinicsim.runner import run_episode
+    from clinicsim.storage import save_run
+    from tests.report_fixture import BUNDLES
+
+    engine = make_engine(f"sqlite:///{tmp_path / 'old.db'}")
+    bundle = BUNDLES["easy-control"]
+    trace = run_episode(ScriptedAgent.from_script(bundle.perfect), bundle.scenario)
+    old = trace.model_copy(
+        update={"final_state": trace.final_state.model_copy(update={"handoff": None})}
+    )
+    with Session(engine) as session:
+        run_id = save_run(
+            session, scenario=bundle.scenario, agent_id="scripted", model_id=None, trace=old
+        )
+    with TestClient(create_app(engine, read_only=True, demo=False)) as c:
+        detail = get(c, f"/api/runs/{run_id}")
+    assert detail["claims"] is None and detail["trace"]["final_answer"]

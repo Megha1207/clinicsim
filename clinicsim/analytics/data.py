@@ -26,6 +26,8 @@ class ExperimentData:
     superseded: list[RunRow] = field(default_factory=list)
     # Scenarios whose stored version (as run) uses strict one-question patient answering.
     strict_scenarios: list[str] = field(default_factory=list)
+    # Perturbed variants run: scenario id -> (parent scenario id, fault type).
+    variants: dict[str, tuple[str, str]] = field(default_factory=dict)
 
     def model_settings(self) -> dict[str, dict[str, str]]:
         settings: dict[str, dict[str, str]] = json.loads(self.experiment.settings_json)
@@ -52,16 +54,27 @@ def load_experiment_data(session: Session, experiment_id: int) -> ExperimentData
         judged = judge_results(session, run.id)
         if judged:
             judgements[run.id] = judged
-    strict = sorted(
-        {
-            run.scenario_id
-            for run in runs
-            if load_scenario(
-                session, run.scenario_id, run.scenario_version
-            ).persona.strict_questions
-        }
+    scenarios = {
+        (run.scenario_id, run.scenario_version): load_scenario(
+            session, run.scenario_id, run.scenario_version
+        )
+        for run in runs
+    }
+    strict = sorted({s.id for s in scenarios.values() if s.persona.strict_questions})
+    variants = {
+        s.id: (s.parent_scenario_id, s.fault_type)
+        for s in scenarios.values()
+        if s.parent_scenario_id is not None and s.fault_type is not None
+    }
+    return ExperimentData(
+        experiment,
+        runs,
+        evaluations,
+        judgements,
+        superseded,
+        strict,
+        variants=dict(sorted(variants.items())),
     )
-    return ExperimentData(experiment, runs, evaluations, judgements, superseded, strict)
 
 
 # --- Run facts: one flat, typed row per run, for comparisons and the API -------------------

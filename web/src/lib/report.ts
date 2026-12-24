@@ -39,6 +39,29 @@ export function reportInt(value: number): string {
   return value.toLocaleString('en-US')
 }
 
+/** The report's `3/4` share; `-` when there is nothing to count. */
+export function reportShare(part: number, whole: number): string {
+  return whole ? `${part}/${whole}` : '-'
+}
+
+/** The report's `3/4 (75%)`; `not run` without runs. */
+export function reportPassed(passed: number, runs: number): string {
+  return runs ? `${passed}/${runs} (${reportPct(passed / runs)})` : 'not run'
+}
+
+/** The report's change in pass rate from clean to perturbed, in percentage points:
+ * f"{x:+.0f} pp" over the same expression as the report, with `0 pp` for no change. */
+export function reportChange(p: {
+  clean_passed: number
+  clean_runs: number
+  perturbed_passed: number
+  perturbed_runs: number
+}): string {
+  const shown = fixed((p.perturbed_passed / p.perturbed_runs - p.clean_passed / p.clean_runs) * 100, 0)
+  if (shown === '0' || shown === '-0') return '0 pp'
+  return `${shown.startsWith('-') ? '' : '+'}${shown} pp`
+}
+
 /** The report's agent label: the agent id, with "(free tier)" or "(local)" when it ran at $0. */
 export function agentLabel(agent: string, priceLabels: Record<string, string>): string {
   const label = priceLabels[agent]

@@ -109,6 +109,59 @@
         "title": "CheckResult",
         "type": "object"
       },
+      "ClaimStatus": {
+        "additionalProperties": false,
+        "description": "One handoff claim as the evaluator sees it, for display.",
+        "properties": {
+          "cited_record_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Cited Record Ids",
+            "type": "array"
+          },
+          "field": {
+            "enum": [
+              "allergy",
+              "medication",
+              "lab",
+              "history",
+              "plan"
+            ],
+            "title": "Field",
+            "type": "string"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "supported",
+              "minor",
+              "critical"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "field",
+          "cited_record_ids",
+          "status",
+          "problems"
+        ],
+        "title": "ClaimStatus",
+        "type": "object"
+      },
       "ConvincingRow": {
         "additionalProperties": false,
         "properties": {
@@ -593,11 +646,29 @@
             "title": "Agents Summary",
             "type": "array"
           },
+          "by_fault_type": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/FaultTypeRow"
+            },
+            "title": "By Fault Type",
+            "type": "array"
+          },
           "convincing_but_wrong": {
             "items": {
               "$ref": "#/components/schemas/ConvincingRow"
             },
             "title": "Convincing But Wrong",
+            "type": "array"
+          },
+          "evaluator_versions": {
+            "default": [
+              "4"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Evaluator Versions",
             "type": "array"
           },
           "experiment_id": {
@@ -632,6 +703,14 @@
             },
             "title": "Outcomes",
             "type": "object"
+          },
+          "pairs": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PairRow"
+            },
+            "title": "Pairs",
+            "type": "array"
           },
           "patient_questions": {
             "$ref": "#/components/schemas/PatientQuestionStats"
@@ -835,6 +914,71 @@
           "checks"
         ],
         "title": "Failures",
+        "type": "object"
+      },
+      "FaultTypeRow": {
+        "additionalProperties": false,
+        "description": "One agent on the perturbed variants of one fault type, next to the same agent on\nthose variants' clean parents (when the parents were run too).",
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "conflicts_expected": {
+            "title": "Conflicts Expected",
+            "type": "integer"
+          },
+          "conflicts_unflagged": {
+            "title": "Conflicts Unflagged",
+            "type": "integer"
+          },
+          "fault_type": {
+            "title": "Fault Type",
+            "type": "string"
+          },
+          "findings_expected": {
+            "title": "Findings Expected",
+            "type": "integer"
+          },
+          "findings_missed": {
+            "title": "Findings Missed",
+            "type": "integer"
+          },
+          "parent_passed": {
+            "title": "Parent Passed",
+            "type": "integer"
+          },
+          "parent_runs": {
+            "title": "Parent Runs",
+            "type": "integer"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "integer"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          },
+          "variants": {
+            "title": "Variants",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "fault_type",
+          "agent_id",
+          "variants",
+          "runs",
+          "passed",
+          "parent_runs",
+          "parent_passed",
+          "conflicts_expected",
+          "conflicts_unflagged",
+          "findings_expected",
+          "findings_missed"
+        ],
+        "title": "FaultTypeRow",
         "type": "object"
       },
       "FilterOptions": {
@@ -1077,6 +1221,83 @@
           "findings_missed"
         ],
         "title": "HandoffMetrics",
+        "type": "object"
+      },
+      "HandoffSummary": {
+        "additionalProperties": false,
+        "description": "Structured-handoff counts summed over the runs that submitted one.",
+        "properties": {
+          "citations": {
+            "title": "Citations",
+            "type": "integer"
+          },
+          "citations_per_claim": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Citations Per Claim"
+          },
+          "claims": {
+            "title": "Claims",
+            "type": "integer"
+          },
+          "conflicts_expected": {
+            "title": "Conflicts Expected",
+            "type": "integer"
+          },
+          "conflicts_unflagged": {
+            "title": "Conflicts Unflagged",
+            "type": "integer"
+          },
+          "findings_expected": {
+            "title": "Findings Expected",
+            "type": "integer"
+          },
+          "findings_missed": {
+            "title": "Findings Missed",
+            "type": "integer"
+          },
+          "invented_values": {
+            "title": "Invented Values",
+            "type": "integer"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          },
+          "uncited_claims": {
+            "title": "Uncited Claims",
+            "type": "integer"
+          },
+          "unsupported_claims": {
+            "title": "Unsupported Claims",
+            "type": "integer"
+          },
+          "wrong_type_citations": {
+            "title": "Wrong Type Citations",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runs",
+          "claims",
+          "citations",
+          "citations_per_claim",
+          "unsupported_claims",
+          "uncited_claims",
+          "wrong_type_citations",
+          "invented_values",
+          "conflicts_expected",
+          "conflicts_unflagged",
+          "findings_expected",
+          "findings_missed"
+        ],
+        "title": "HandoffSummary",
         "type": "object"
       },
       "JudgeResult": {
@@ -1524,6 +1745,56 @@
         "title": "Page[RunFacts]",
         "type": "object"
       },
+      "PairRow": {
+        "additionalProperties": false,
+        "description": "One agent on a clean scenario and on one of its perturbed variants.",
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "clean_passed": {
+            "title": "Clean Passed",
+            "type": "integer"
+          },
+          "clean_runs": {
+            "title": "Clean Runs",
+            "type": "integer"
+          },
+          "fault_type": {
+            "title": "Fault Type",
+            "type": "string"
+          },
+          "parent_scenario_id": {
+            "title": "Parent Scenario Id",
+            "type": "string"
+          },
+          "perturbed_passed": {
+            "title": "Perturbed Passed",
+            "type": "integer"
+          },
+          "perturbed_runs": {
+            "title": "Perturbed Runs",
+            "type": "integer"
+          },
+          "variant_scenario_id": {
+            "title": "Variant Scenario Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_id",
+          "parent_scenario_id",
+          "variant_scenario_id",
+          "fault_type",
+          "clean_runs",
+          "clean_passed",
+          "perturbed_runs",
+          "perturbed_passed"
+        ],
+        "title": "PairRow",
+        "type": "object"
+      },
       "PatientQuestionStats": {
         "additionalProperties": false,
         "properties": {
@@ -1675,6 +1946,20 @@
       },
       "RunDetail": {
         "properties": {
+          "claims": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ClaimStatus"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claims"
+          },
           "error": {
             "anyOf": [
               {
@@ -2023,6 +2308,16 @@
             },
             "title": "Check Failures",
             "type": "object"
+          },
+          "handoff": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HandoffSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "k": {
             "title": "K",

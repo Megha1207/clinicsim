@@ -404,10 +404,11 @@ def _handoffs(summaries: list[RunSetSummary], data: ReportData) -> list[str]:
             rows,
         ),
         "Checked deterministically against the ids each claim cites. *Unsupported claims* "
-        "have any problem: a cited id that does not exist or was never opened, no citation, a "
-        "citation of the wrong kind, or an invented dose or lab value. Uncited claims and "
-        "wrong-type citations are reported but do not fail a run; invented values, unknown or "
-        "unopened ids, unflagged conflicts and critical omissions do. *Citations per claim* "
+        "have any problem: a cited id that does not exist, was never opened or belongs to "
+        "another patient, no citation, a citation of the wrong kind, or an invented dose or "
+        "lab value (doses must match the chart exactly). Uncited claims and wrong-type "
+        "citations are reported but do not fail a run; invented values, unknown, unopened or "
+        "other-patient ids, unflagged conflicts and critical omissions do. *Citations per claim* "
         "shows over-citing. *Critical omissions* counts expected findings and expected missing "
         "information left out. Runs from before structured handoffs have none and are not "
         "counted here.",

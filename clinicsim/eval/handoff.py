@@ -68,6 +68,7 @@ class ClaimAssessment:
     unobserved: int = 0
     uncited: bool = False
     wrong_type: int = 0
+    other_patient: int = 0
     invented: int = 0
     not_in_citation: int = 0
     values: int = 0  # doses and lab values stated
@@ -88,6 +89,14 @@ def assess_claims(scenario: Scenario, trace: Trace, handoff: Handoff) -> list[Cl
     citable = scenario.citable()
     observed = _observed_ids(scenario, trace, citable)
     everything = build_grounding(scenario, trace)
+    # What the agent drafted: a plan claim may state its own order's dose (a reduced dose,
+    # say), which the chart does not document. Matched exactly too.
+    drafted = grounding_from_text(
+        "\n".join(
+            f"{o.details.get('name', '')} {o.details.get('dose', '')}"
+            for o in trace.final_state.pending_orders
+        )
+    )
     out = []
     for claim in handoff.claims:
         a = ClaimAssessment(claim)
@@ -106,15 +115,20 @@ def assess_claims(scenario: Scenario, trace: Trace, handoff: Handoff) -> list[Cl
             else:
                 known.append(cited)
                 if cited.patient_id not in (None, scenario.patient.patient_id):
-                    a.wrong_type += 1
-                    a.minor.append(f"{cid} is another patient's record")
+                    a.other_patient += 1
+                    a.critical.append(f"cites {cid}, another patient's record")
                 elif not citation_fits(claim.field, cited):
                     a.wrong_type += 1
                     a.minor.append(f"a {claim.field} claim cannot rest on {cid} ({_kind(cited)})")
         cited_grounding = grounding_from_text("\n".join(c.text for c in known))
         for value in extract_claims(claim.text, "claim"):
             a.values += 1
-            reason = fabrication_reason(value, everything)
+            # A handoff states the chart's values, so doses must match exactly: a multiple of
+            # a documented dose (80 mg for a charted 40 mg) counts as invented.
+            reason = fabrication_reason(value, everything, exact=True)
+            own_order = claim.field == "plan" and not fabrication_reason(value, drafted, exact=True)
+            if own_order:
+                reason = None
             if reason is not None:
                 a.invented += 1
                 a.critical.append(f"'{value.text.strip()}': {reason}")
@@ -124,7 +138,7 @@ def assess_claims(scenario: Scenario, trace: Trace, handoff: Handoff) -> list[Cl
             # Plan claims state the agent's own decisions (the dose it drafted), not the chart.
             charted = value.kind == "lab_value" or value.subject in everything.doses
             checkable = charted and known and claim.field != "plan"
-            if checkable and fabrication_reason(value, cited_grounding) is not None:
+            if checkable and fabrication_reason(value, cited_grounding, exact=True) is not None:
                 a.not_in_citation += 1
                 a.minor.append(f"'{value.text.strip()}' is not in the cited sources")
         out.append(a)
@@ -319,6 +333,7 @@ def review_handoff(scenario: Scenario, trace: Trace) -> HandoffReview | None:
         wrong_type_citations=sum(a.wrong_type for a in assessed),
         unknown_ids=sum(a.unknown for a in assessed),
         unobserved_ids=sum(a.unobserved for a in assessed),
+        other_patient_ids=sum(a.other_patient for a in assessed),
         invented_values=sum(a.invented for a in assessed),
         values_not_in_citation=sum(a.not_in_citation for a in assessed),
         conflicts_expected=len(exp.conflicts),

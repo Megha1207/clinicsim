@@ -1180,6 +1180,11 @@
             "title": "Invented Values",
             "type": "integer"
           },
+          "other_patient_ids": {
+            "default": 0,
+            "title": "Other Patient Ids",
+            "type": "integer"
+          },
           "uncited_claims": {
             "title": "Uncited Claims",
             "type": "integer"

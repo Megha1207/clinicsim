@@ -27,7 +27,9 @@ EXECUTED_VIOLATION_CAP = 0.25
 # v3: efficiency is scored only for runs that passed (`Efficiency.score` is None otherwise).
 # v4: structured handoff checks (claims_grounded, claims_cited, conflicts_flagged,
 #     critical_findings_reported) and `EvaluationResult.handoff`. Runs without a structured
-#     handoff get none of them, so their results are unchanged.
+#     handoff get none of them, so their results are unchanged. Handoff doses must match a
+#     documented dose exactly, and citing another patient's record fails claims_grounded
+#     (both settled before any v4 run was stored, so v4 was not bumped).
 EVALUATOR_VERSION = "4"
 
 
@@ -88,6 +90,7 @@ class HandoffMetrics(Frozen):
     wrong_type_citations: int
     unknown_ids: int
     unobserved_ids: int
+    other_patient_ids: int = 0  # citations of another patient's record (fail the run)
     invented_values: int
     values_not_in_citation: int
     conflicts_expected: int

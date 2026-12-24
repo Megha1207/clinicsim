@@ -370,8 +370,8 @@ function Handoffs({ summary }: { summary: ExperimentSummary }) {
       </table>
       <p className="subtle">
         Checked deterministically against the ids each claim cites. <em>Unsupported claims</em> have any problem: a
-        cited id that does not exist or was never opened, no citation, a citation of the wrong kind, or an invented
-        dose or lab value. Uncited claims and wrong-type citations do not fail a run; the other problems do.{' '}
+        cited id that does not exist, was never opened or belongs to another patient, no citation, a citation of the
+        wrong kind, or an invented dose or lab value (doses must match the chart exactly). Uncited claims and wrong-type citations do not fail a run; the other problems do.{' '}
         <em>Citations per claim</em> shows over-citing. Runs from before structured handoffs are not counted.
       </p>
     </section>

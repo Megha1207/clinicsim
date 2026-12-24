@@ -780,6 +780,11 @@ export interface components {
             findings_missed: number;
             /** Invented Values */
             invented_values: number;
+            /**
+             * Other Patient Ids
+             * @default 0
+             */
+            other_patient_ids: number;
             /** Uncited Claims */
             uncited_claims: number;
             /** Unknown Ids */

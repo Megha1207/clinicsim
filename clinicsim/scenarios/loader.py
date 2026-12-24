@@ -1,4 +1,5 @@
-"""Load scenarios and their ground-truth scripts from `data/scenarios/<id>/`.
+"""Load scenarios and their ground-truth scripts from `data/scenarios/<id>/`, and generated
+faulty variants from `data/perturbed/<parent>__<fault>/` (see clinicsim.scenarios.perturb).
 
 Each scenario directory holds:
   scenario.yaml   the scenario itself
@@ -21,6 +22,7 @@ from clinicsim.core.state import ToolCall
 
 SCENARIO_ROOT = Path(__file__).resolve().parents[2] / "data" / "scenarios"
 SCHEMA_PATH = SCENARIO_ROOT / "scenario.schema.json"
+PERTURBED_ROOT = SCENARIO_ROOT.parent / "perturbed"
 
 
 class ScriptStep(Frozen):
@@ -83,7 +85,17 @@ def scenario_dirs(root: Path = SCENARIO_ROOT) -> list[Path]:
 
 
 def load_all(root: Path = SCENARIO_ROOT) -> list[ScenarioBundle]:
+    """Clean scenarios only, unless `root` names another directory."""
     return [load_bundle(d) for d in scenario_dirs(root)]
+
+
+def variant_dirs(root: Path = PERTURBED_ROOT) -> list[Path]:
+    return scenario_dirs(root) if root.is_dir() else []
+
+
+def load_variants(root: Path = PERTURBED_ROOT) -> list[ScenarioBundle]:
+    """The committed perturbed variants."""
+    return [load_bundle(d) for d in variant_dirs(root)]
 
 
 def scenario_json_schema() -> str:

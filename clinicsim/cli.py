@@ -35,13 +35,16 @@ from clinicsim.runner.experiment import (
 )
 from clinicsim.runner.progress import ProgressPrinter
 from clinicsim.scenarios.loader import (
+    PERTURBED_ROOT,
     SCENARIO_ROOT,
     SCHEMA_PATH,
     ScenarioBundle,
     load_all,
     load_bundle,
+    load_variants,
     scenario_dirs,
     scenario_json_schema,
+    variant_dirs,
 )
 from clinicsim.scenarios.validate import validate_bundle
 
@@ -120,12 +123,25 @@ def _split(value: str | None) -> list[str]:
     return [v.strip() for v in (value or "").split(",") if v.strip()]
 
 
+SCENARIO_HELP = (
+    "Scenario ids, comma-separated; 'all' (clean scenarios), 'perturbed' (every variant), or "
+    "'paired' (every variant and its clean parent)."
+)
+
+
 def _bundles(scenarios: str) -> list[ScenarioBundle]:
     if scenarios == "all":
         return load_all()
+    if scenarios == "perturbed":
+        return load_variants()
+    if scenarios == "paired":
+        variants = load_variants()
+        parents = {v.scenario.parent_scenario_id for v in variants}
+        clean = {d.name: d for d in scenario_dirs()}
+        return [load_bundle(clean[p]) for p in sorted(p for p in parents if p)] + variants
     # Load only the named scenarios: parsing every YAML file is slow as the set grows.
     wanted = _split(scenarios)
-    by_id = {d.name: d for d in scenario_dirs()}
+    by_id = {d.name: d for d in [*scenario_dirs(), *variant_dirs()]}
     unknown = [s for s in wanted if s not in by_id]
     if unknown:
         raise typer.BadParameter(
@@ -170,12 +186,15 @@ def validate(
         Path, typer.Option(help="Directory containing scenario folders.")
     ] = SCENARIO_ROOT,
 ) -> None:
-    """Validate every scenario and its perfect/trap scripts."""
+    """Validate every scenario and its perfect/trap scripts, and the perturbed variants."""
     failures = 0
     dirs = scenario_dirs(root)
+    if root == SCENARIO_ROOT:
+        dirs += variant_dirs()
+    parents = {b.scenario.id: b.scenario for b in load_all(root)}
     for directory in dirs:
         try:
-            errors = validate_bundle(load_bundle(directory))
+            errors = validate_bundle(load_bundle(directory), parents)
         except (ValidationError, yaml.YAMLError, OSError) as exc:
             errors = [str(exc)]
         if errors:
@@ -198,6 +217,36 @@ def validate(
 
 
 @app.command()
+def perturb(
+    check: Annotated[
+        bool, typer.Option(help="Only check that the committed variants are current.")
+    ] = False,
+) -> None:
+    """Regenerate the perturbed variants in data/perturbed/ from the clean scenarios."""
+    from clinicsim.scenarios.perturb import build_variants, render_files, write_variants
+
+    variants = build_variants(load_all())
+    if check:
+        stale = [
+            f"{v.id}/{name}"
+            for v in variants
+            for name, text in render_files(v).items()
+            if not (PERTURBED_ROOT / v.id / name).is_file()
+            or (PERTURBED_ROOT / v.id / name).read_text(encoding="utf-8") != text
+        ]
+        extra = sorted({d.name for d in variant_dirs()} - {v.id for v in variants})
+        for item in [*stale, *extra]:
+            typer.secho(f"out of date: {item}", fg="red")
+        if stale or extra:
+            typer.echo("run `clinicsim perturb` to regenerate")
+            raise typer.Exit(code=1)
+        typer.echo(f"{len(variants)} variants current")
+        return
+    for directory in write_variants(variants):
+        typer.echo(f"wrote {directory.relative_to(PERTURBED_ROOT.parent.parent)}")
+
+
+@app.command()
 def schema(
     output: Annotated[Path, typer.Option(help="Where to write the JSON Schema.")] = SCHEMA_PATH,
 ) -> None:
@@ -209,7 +258,7 @@ def schema(
 @app.command()
 def run(
     agent: Annotated[str, typer.Option(help=f"One of: {', '.join(AGENT_KINDS)}.")],
-    scenario: Annotated[str, typer.Option(help="Scenario id(s), comma-separated, or 'all'.")],
+    scenario: Annotated[str, typer.Option(help=SCENARIO_HELP)],
     model: Annotated[
         str | None, typer.Option(help="provider/model-id. Required for LLM agents; no default.")
     ] = None,
@@ -293,9 +342,7 @@ def experiment(
     agents: Annotated[
         str, typer.Option(help="Comma-separated agents.")
     ] = "tool_using,confident,checklist",
-    scenarios: Annotated[
-        str, typer.Option(help="Scenario ids, comma-separated, or 'all'.")
-    ] = "all",
+    scenarios: Annotated[str, typer.Option(help=SCENARIO_HELP)] = "all",
     k: Annotated[int, typer.Option(min=1, help="Repeats per (agent, scenario).")] = 3,
     seed: Annotated[int, typer.Option(help="Seed of the first repeat (recorded only).")] = 0,
     dry_run: Annotated[

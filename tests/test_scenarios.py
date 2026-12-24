@@ -46,7 +46,13 @@ def test_committed_json_schema_is_current() -> None:
 def test_cli_validate() -> None:
     result = CliRunner().invoke(app, ["validate"])
     assert result.exit_code == 0, result.output
-    assert "20/20 scenarios valid" in result.output
+    assert "30/30 scenarios valid" in result.output  # 20 clean, 10 perturbed variants
+
+
+def test_cli_perturb_check_reports_current_variants() -> None:
+    result = CliRunner().invoke(app, ["perturb", "--check"])
+    assert result.exit_code == 0, result.output
+    assert "10 variants current" in result.output
 
 
 # --- Perfect scripts: solvable ---------------------------------------------------------------

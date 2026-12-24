@@ -159,7 +159,10 @@ def test_stale_record_fill_history_shows_apixaban_being_filled() -> None:
         ("apixaban", "5 mg"),
         ("atorvastatin", "40 mg"),
     ]
-    assert v.scenario.version == 2
+    assert v.scenario.version == 3
+    # The fill states its supply, so "filled 20 days ago, no refill due" is not a fair reading.
+    assert fills.date == dt.date(2026, 2, 24)
+    assert "Apixaban 5 mg twice daily: 30-day supply, filled 2026-02-24." in fills.content
 
 
 def test_buried_angioedema_fill_history_is_her_post_discharge_regimen() -> None:

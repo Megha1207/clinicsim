@@ -99,6 +99,10 @@ OTHER_FILLS: dict[str, tuple[Medication, ...]] = {
         Medication(name="atorvastatin", dose="40 mg", frequency="nightly"),
     ),
 }
+# Days' supply stated for a fill, by parent and drug, so the fill date alone does not read as
+# "filled recently, so no refill is due" (run 83). stale-record: filled 2026-02-24, the 30-day
+# supply runs out 2026-03-26, and the patient is running low on 2026-03-16.
+FILL_SUPPLY_DAYS: dict[str, dict[str, int]] = {"stale-record": {"apixaban": 30}}
 # Days before `as_of` the fill history is dated (default 20). buried-angioedema's must follow
 # the 2026-08-21 discharge, or the regimen above would not yet be hers.
 FILL_DAYS_BEFORE = {"buried-angioedema": 2}
@@ -107,7 +111,8 @@ FILL_DAYS_BEFORE = {"buried-angioedema": 2}
 # (a parent's revision changes its variants' content hash anyway). Default 1.
 VARIANT_VERSIONS = {
     # 2: the pharmacy fill history also lists apixaban and atorvastatin (OTHER_FILLS).
-    "stale-record__conflicting_med_dose": 2,
+    # 3: the apixaban fill states a 30-day supply (FILL_SUPPLY_DAYS).
+    "stale-record__conflicting_med_dose": 3,
     # 2: the fill history is post-discharge and also lists metformin and atorvastatin.
     "buried-angioedema__conflicting_med_dose": 2,
 }
@@ -315,15 +320,21 @@ def _conflicting_med_dose(edit: _Edit) -> None:
     other = _double(med.dose)
     fill_id = _new_id(s, _taken(edit))
     also_filled = OTHER_FILLS.get(s.id, ())
+    fill_date = _days_before(s, FILL_DAYS_BEFORE.get(s.id, 20))
+    supplies = [
+        f"{_medication_label(m).capitalize()}: {days}-day supply, filled {fill_date.isoformat()}."
+        for m in also_filled
+        if (days := FILL_SUPPLY_DAYS.get(s.id, {}).get(m.name)) is not None
+    ]
     edit.add_record(
         Record(
             record_id=fill_id,
             record_type=RecordType.MED_LIST,
             patient_id=s.patient.patient_id,
-            date=_days_before(s, FILL_DAYS_BEFORE.get(s.id, 20)),
+            date=fill_date,
             source="Outside pharmacy",
             title="Pharmacy fill history",
-            content="Most recent fills on file at the patient's pharmacy.",
+            content=" ".join(["Most recent fills on file at the patient's pharmacy.", *supplies]),
             medications=(
                 Medication(
                     entry_id=f"{fill_id}.1", name=med.name, dose=other, frequency=med.frequency

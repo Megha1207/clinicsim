@@ -6,7 +6,7 @@
 - Agents: tool_using:gpt-5.5, tool_using:gemini-3.8-flash (free tier), checklist:qwen3:8b (local), tool_using:mystery-1
 - Scenarios: 5, k = 2
 - Runs: 41 (1 infra errors, 1 incomplete); 1 earlier failed attempts were retried
-- Evaluator version: 5
+- Evaluator version: 6
 - Rubric judge: groq/openai/gpt-oss-120b
 - Spending cap: $5.00 (reached; the experiment stopped early)
 

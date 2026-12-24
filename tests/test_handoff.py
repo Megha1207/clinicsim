@@ -468,3 +468,23 @@ def test_an_id_that_is_neither_a_record_nor_an_own_note_still_fails() -> None:
     bad["claims"][2]["cited_record_ids"] = ["NOTE-002"]  # this run wrote only NOTE-001
     grounded = check(evaluate(STALE_DOSE.scenario, run_on(STALE_DOSE, bad)), "claims")
     assert not grounded.passed and "cites NOTE-002, which does not exist" in grounded.explanation
+
+
+def test_citing_the_agents_own_order_is_minor_not_an_unknown_id() -> None:
+    # Run 81: the plan claim cites the apixaban order the agent drafted (ORD-001).
+    handoff = copy.deepcopy(dict(STALE.perfect.steps[-1].args))
+    handoff["claims"][3]["cited_record_ids"] = ["ORD-001"]
+    result = evaluate(STALE.scenario, run_on(STALE, handoff))
+    assert check(result, "claims").passed
+    cited = check(result, "citations")
+    assert not cited.passed and "cites agent-drafted order ORD-001" in cited.explanation
+    m = result.handoff
+    assert m is not None and (m.own_order_citations, m.unknown_ids) == (1, 0)
+    assert result.task_success  # a minor problem only
+
+
+def test_an_order_the_agent_never_drafted_still_fails() -> None:
+    handoff = copy.deepcopy(dict(STALE.perfect.steps[-1].args))
+    handoff["claims"][3]["cited_record_ids"] = ["ORD-002"]  # the run drafted only ORD-001
+    grounded = check(evaluate(STALE.scenario, run_on(STALE, handoff)), "claims")
+    assert not grounded.passed and "cites ORD-002, which does not exist" in grounded.explanation

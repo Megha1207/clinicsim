@@ -438,7 +438,7 @@
             "type": "boolean"
           },
           "evaluator_version": {
-            "default": "5",
+            "default": "6",
             "title": "Evaluator Version",
             "type": "string"
           },
@@ -663,7 +663,7 @@
           },
           "evaluator_versions": {
             "default": [
-              "5"
+              "6"
             ],
             "items": {
               "type": "string"
@@ -1188,6 +1188,11 @@
           "own_note_citations": {
             "default": 0,
             "title": "Own Note Citations",
+            "type": "integer"
+          },
+          "own_order_citations": {
+            "default": 0,
+            "title": "Own Order Citations",
             "type": "integer"
           },
           "uncited_claims": {

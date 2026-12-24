@@ -35,7 +35,7 @@ def test_health_and_meta(client: TestClient) -> None:
     assert get(client, "/api/health") == {"status": "ok"}
     meta = get(client, "/api/meta")
     assert meta["read_only"] is True and meta["database"] == "sqlite"
-    assert meta["evaluator_version"] == "5"
+    assert meta["evaluator_version"] == "6"
 
 
 def test_runs_are_listed_newest_first_and_paged(client: TestClient) -> None:

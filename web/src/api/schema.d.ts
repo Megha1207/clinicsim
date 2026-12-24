@@ -485,7 +485,7 @@ export interface components {
             escalation_required: boolean;
             /**
              * Evaluator Version
-             * @default 5
+             * @default 6
              */
             evaluator_version: string;
             handoff?: components["schemas"]["HandoffMetrics"] | null;
@@ -568,7 +568,7 @@ export interface components {
             /**
              * Evaluator Versions
              * @default [
-             *       "5"
+             *       "6"
              *     ]
              */
             evaluator_versions: string[];
@@ -790,6 +790,11 @@ export interface components {
              * @default 0
              */
             own_note_citations: number;
+            /**
+             * Own Order Citations
+             * @default 0
+             */
+            own_order_citations: number;
             /** Uncited Claims */
             uncited_claims: number;
             /** Unknown Ids */

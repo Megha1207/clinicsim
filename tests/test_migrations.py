@@ -149,3 +149,40 @@ def test_pre_alembic_columns_match_the_baselines_nullable_columns() -> None:
         nullable[table] = set(re.findall(r"sa\.Column\('(\w+)'.*nullable=True\)", body))
     listed = {table: {c[0] for c in columns} for table, columns in _PRE_ALEMBIC_COLUMNS.items()}
     assert listed == {t: cols for t, cols in nullable.items() if cols}
+
+
+def test_0004_adds_variant_columns_and_keeps_stored_runs(empty_url: str) -> None:
+    """A database at 0003 with a stored run upgrades in place; its scenario rows get null
+    variant fields, and variants stored afterwards record their parent and fault."""
+    from clinicsim.scenarios.loader import load_variants
+    from clinicsim.storage.repo import upsert_scenario
+    from clinicsim.storage.tables import ScenarioRow
+
+    engine = make_engine(empty_url)
+    with Session(engine) as session:
+        save_run(
+            session,
+            scenario=BUNDLE.scenario,
+            agent_id="scripted:perfect",
+            model_id=None,
+            trace=run_episode(ScriptedAgent.from_script(BUNDLE.perfect), BUNDLE.scenario),
+        )
+    with engine.begin() as conn:
+        command.downgrade(alembic_config(conn), "0003")
+    assert "fault_type" not in {c["name"] for c in inspect(engine).get_columns("scenarios")}
+
+    engine = make_engine(empty_url)  # upgrades to head
+    assert current_revision(engine) == head_revision() and schema_diff(engine) == []
+    variant = load_variants()[0].scenario
+    with Session(engine) as session:
+        [run] = list_runs(session)
+        assert run.id is not None and load_trace(session, run.id).final_answer
+        old = session.get(ScenarioRow, (run.scenario_id, run.scenario_version))
+        assert old is not None and old.parent_scenario_id is None and old.fault_type is None
+        version = upsert_scenario(session, variant)
+        row = session.get(ScenarioRow, (variant.id, version))
+        assert row is not None
+        assert (row.parent_scenario_id, row.fault_type) == (
+            variant.parent_scenario_id,
+            variant.fault_type,
+        )

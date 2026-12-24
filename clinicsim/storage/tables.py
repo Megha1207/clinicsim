@@ -29,6 +29,9 @@ class ScenarioRow(SQLModel, table=True):
     escalation_required: bool
     scenario_json: str
     created_at: dt.datetime = Field(default_factory=_now)
+    # Set for perturbed variants (clinicsim.scenarios.perturb); None for clean scenarios.
+    parent_scenario_id: str | None = None
+    fault_type: str | None = None
 
 
 class ExperimentRow(SQLModel, table=True):

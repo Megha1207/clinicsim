@@ -218,6 +218,8 @@ def upsert_scenario(session: Session, scenario: Scenario) -> str:
                 failure_mode=scenario.failure_mode,
                 escalation_required=scenario.expectations.escalation_required,
                 scenario_json=scenario.model_dump_json(),
+                parent_scenario_id=scenario.parent_scenario_id,
+                fault_type=scenario.fault_type,
             )
         )
         session.commit()

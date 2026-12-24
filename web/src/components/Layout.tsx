@@ -7,6 +7,7 @@ const NAV = [
   { to: '/compare', label: 'Compare' },
   { to: '/regressions', label: 'Regressions' },
   { to: '/experiments', label: 'Experiments' },
+  { to: '/failures', label: 'Failures' },
 ]
 
 export function Layout() {

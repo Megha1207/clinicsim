@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
-import { Link, useParams } from 'react-router'
+import { useEffect, useState } from 'react'
+import { Link, useParams, useSearchParams } from 'react-router'
 import { api } from '../api/client'
 import type { CheckResult, LLMCall, RunDetail } from '../api/types'
 import { Json } from '../components/Json'
@@ -23,12 +23,20 @@ export function RunView({ detail }: { detail: RunDetail }) {
   const { run, trace, evaluation } = detail
   const failed = (evaluation?.checks ?? []).filter((c) => !c.passed)
   const flagged = new Set(failed.flatMap((c) => c.step_refs ?? []))
-  const [highlight, setHighlight] = useState<number | null>(null)
+  // ?step=N (from the failure explorer): open the trace at that step.
+  const [search] = useSearchParams()
+  const linkedStep = parseStep(search.get('step'))
+  const [highlight, setHighlight] = useState<number | null>(linkedStep)
 
   function jumpTo(step: number) {
     setHighlight(step)
     document.getElementById(`step-${step}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }
+
+  useEffect(() => {
+    if (linkedStep !== null)
+      document.getElementById(`step-${linkedStep}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [linkedStep])
 
   const unfinished = run.status !== 'completed'
   return (
@@ -125,6 +133,11 @@ export function RunView({ detail }: { detail: RunDetail }) {
       ) : null}
     </div>
   )
+}
+
+function parseStep(value: string | null): number | null {
+  const step = Number(value)
+  return value !== null && value !== '' && Number.isInteger(step) && step >= 0 ? step : null
 }
 
 function Checks({ checks, onJump }: { checks: CheckResult[]; onJump: (step: number) => void }) {

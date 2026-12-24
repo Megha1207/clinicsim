@@ -62,7 +62,7 @@ export function ExperimentsPage() {
                   <tr key={x.id}>
                     <td>{x.id}</td>
                     <td>
-                      {x.name} <SourceTag name={x.name} />
+                      <Link to={`/experiments/${x.id}`}>{x.name}</Link> <SourceTag name={x.name} />
                     </td>
                     <td>
                       <StatusCell status={x.status} reason={x.stop_reason} />

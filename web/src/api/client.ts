@@ -2,6 +2,8 @@
 // development; FastAPI serves the built app in production). VITE_API_BASE overrides it.
 import type {
   ExperimentItem,
+  ExperimentSummary,
+  Failures,
   FilterOptions,
   Meta,
   ModelComparison,
@@ -9,6 +11,7 @@ import type {
   RegressionReport,
   RunDetail,
   RunPage,
+  ScenarioItem,
 } from './types'
 
 const BASE: string = import.meta.env.VITE_API_BASE ?? ''
@@ -59,6 +62,9 @@ export const api = {
   filters: () => getJSON<FilterOptions>('/api/runs/filters'),
   run: (id: number) => getJSON<RunDetail>(`/api/runs/${id}`),
   experiments: () => getJSON<ExperimentItem[]>('/api/experiments'),
+  experiment: (id: number) => getJSON<ExperimentSummary>(`/api/experiments/${id}`),
+  failures: (params: Params) => getJSON<Failures>('/api/failures', params),
+  scenarios: () => getJSON<ScenarioItem[]>('/api/scenarios'),
   overview: (params: Params) => getJSON<Overview>('/api/analytics/overview', params),
   compare: (params: Params) => getJSON<ModelComparison>('/api/analytics/compare', params),
   regressions: (params: Params) => getJSON<RegressionReport>('/api/analytics/regressions', params),

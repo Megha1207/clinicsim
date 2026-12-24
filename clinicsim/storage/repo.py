@@ -599,13 +599,23 @@ def save_evaluation(session: Session, run_id: int, result: EvaluationResult) -> 
 
 def latest_evaluation(session: Session, run_id: int) -> EvaluationResult | None:
     """The current evaluator version's result if present, else the most recent one."""
-    rows = session.exec(
-        select(EvaluationRow).where(EvaluationRow.run_id == run_id).order_by(col(EvaluationRow.id))
-    ).all()
-    if not rows:
-        return None
-    current = [r for r in rows if r.evaluator_version == EVALUATOR_VERSION]
-    return EvaluationResult.model_validate_json((current or rows)[-1].result_json)
+    return latest_evaluations(session, [run_id]).get(run_id)
+
+
+def latest_evaluations(session: Session, run_ids: Iterable[int]) -> dict[int, EvaluationResult]:
+    """`latest_evaluation` for many runs in one query; runs never evaluated are left out."""
+    rows_by_run: dict[int, list[EvaluationRow]] = {}
+    for row in session.exec(
+        select(EvaluationRow)
+        .where(col(EvaluationRow.run_id).in_(list(run_ids)))
+        .order_by(col(EvaluationRow.id))
+    ).all():
+        rows_by_run.setdefault(row.run_id, []).append(row)
+    out = {}
+    for run_id, rows in rows_by_run.items():
+        current = [r for r in rows if r.evaluator_version == EVALUATOR_VERSION]
+        out[run_id] = EvaluationResult.model_validate_json((current or rows)[-1].result_json)
+    return out
 
 
 def evaluate_run(session: Session, run_id: int) -> EvaluationResult:

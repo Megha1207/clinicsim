@@ -14,6 +14,7 @@ from pydantic import BaseModel
 
 from clinicsim.analytics import RunFacts
 from clinicsim.analytics.compare import RunSetStats
+from clinicsim.analytics.failures import FailureRow
 from clinicsim.core.trace import LLMCall, Trace
 from clinicsim.eval import EvaluationResult, JudgeResult
 
@@ -93,6 +94,16 @@ class ScenarioItem(BaseModel):
     failure_mode: str | None
     escalation_required: bool
     versions: int  # stored versions (scenario edits since the first run)
+
+
+class Failures(BaseModel):
+    """Failed checks across runs (the failure explorer), paged."""
+
+    items: list[FailureRow]
+    total: int  # matching failures, before limit/offset
+    limit: int
+    offset: int
+    checks: list[str]  # check names that failed in the matching runs, before the check filter
 
 
 FilterOptions.model_rebuild()

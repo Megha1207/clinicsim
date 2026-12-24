@@ -128,6 +128,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/failures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Failures
+         * @description Every failed check in the latest evaluation of the matching runs, newest run first.
+         *     Takes the runs page's filters, plus `check` and `severity`. `checks` lists the check
+         *     names that failed in the matching runs before the `check` filter, for a picker.
+         */
+        get: operations["list_failures_api_failures_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -538,6 +560,54 @@ export interface components {
             status: string;
             /** Unmatched Questions */
             unmatched_questions: components["schemas"]["UnmatchedQuestionRow"][];
+        };
+        /** FailureRow */
+        FailureRow: {
+            /** Agent Id */
+            agent_id: string;
+            /** Check */
+            check: string;
+            /** Counted In Report */
+            counted_in_report: boolean;
+            /** Evidence Refs */
+            evidence_refs: string[];
+            /** Experiment Id */
+            experiment_id: number | null;
+            /** Explanation */
+            explanation: string;
+            /** Model Spec */
+            model_spec: string | null;
+            /** Ref */
+            ref: string;
+            /** Repeat */
+            repeat: number;
+            /** Run Id */
+            run_id: number;
+            /** Scenario Id */
+            scenario_id: string;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "critical" | "major" | "minor";
+            /** Step Refs */
+            step_refs: number[];
+        };
+        /**
+         * Failures
+         * @description Failed checks across runs (the failure explorer), paged.
+         */
+        Failures: {
+            /** Checks */
+            checks: string[];
+            /** Items */
+            items: components["schemas"]["FailureRow"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
         };
         /**
          * FilterOptions
@@ -1371,6 +1441,48 @@ export interface operations {
                 };
                 content: {
                     "text/plain": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_failures_api_failures_get: {
+        parameters: {
+            query?: {
+                check?: string[] | null;
+                severity?: string[] | null;
+                limit?: number;
+                offset?: number;
+                model?: string[] | null;
+                agent?: string[] | null;
+                scenario?: string[] | null;
+                experiment_id?: number[] | null;
+                status?: string[] | null;
+                passed?: boolean | null;
+                since?: string | null;
+                until?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Failures"];
                 };
             };
             /** @description Validation Error */

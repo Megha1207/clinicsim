@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import Engine
 
 from clinicsim import config
-from clinicsim.api.routes import analytics, experiments, meta, runs, scenarios
+from clinicsim.api.routes import analytics, experiments, failures, meta, runs, scenarios
 
 DEFAULT_CORS_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
 
@@ -60,7 +60,7 @@ def create_app(
         allow_methods=["GET"],
         allow_headers=["*"],
     )
-    for module in (meta, runs, experiments, analytics, scenarios):
+    for module in (meta, runs, experiments, analytics, failures, scenarios):
         app.include_router(module.router, prefix="/api")
     if static_dir is not None:
         _serve_dashboard(app, static_dir)

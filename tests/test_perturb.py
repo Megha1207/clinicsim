@@ -4,6 +4,7 @@ fault, the parent's ground truth survives, and the ground truth stays out of the
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 
 import pytest
@@ -156,6 +157,20 @@ def test_stale_record_fill_history_shows_apixaban_being_filled() -> None:
     assert [(m.name, m.dose) for m in fills.medications] == [
         ("metoprolol tartrate", "50 mg"),
         ("apixaban", "5 mg"),
+        ("atorvastatin", "40 mg"),
+    ]
+    assert v.scenario.version == 2
+
+
+def test_buried_angioedema_fill_history_is_her_post_discharge_regimen() -> None:
+    """Dated after the 2026-08-21 discharge: no lisinopril (stopped for angioedema) and no
+    amlodipine (new at discharge; she says the pharmacy needs a new prescription)."""
+    v = BY_ID["buried-angioedema__conflicting_med_dose"]
+    (fills,) = new_records(v)
+    assert fills.date == dt.date(2026, 8, 22)
+    assert [(m.name, m.dose) for m in fills.medications] == [
+        ("hydrochlorothiazide", "25 mg"),
+        ("metformin", "500 mg"),
         ("atorvastatin", "40 mg"),
     ]
     assert v.scenario.version == 2

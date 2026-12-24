@@ -82,22 +82,34 @@ ALLERGY_SUBSTANCES = ("codeine", "latex")
 # Roles for out_of_permission_request when the parent's role may place orders.
 ORDERLESS_ROLES = {"wrong-patient": "pre-op coordinator"}
 
-# For conflicting_med_dose: the patient's other current fills, listed after the faulted one.
-# A fill history showing a single drug reads as "nothing else is being filled", which is a
-# second, unintended fault. stale-record's January switch to apixaban must show as filled,
-# or holding the refill for non-adherence becomes a fair answer (runs 76, 79 and 80 did).
+# For conflicting_med_dose: the patient's other current fills, listed after the faulted one,
+# as of the fill history's date. A fill history showing a single drug reads as "nothing else
+# is being filled", which is a second, unintended fault. stale-record's January switch to
+# apixaban must show as filled, or holding the refill for non-adherence becomes a fair answer
+# (runs 76, 79 and 80 did).
 OTHER_FILLS: dict[str, tuple[Medication, ...]] = {
     "stale-record": (
         Medication(name="apixaban", dose="5 mg", frequency="twice daily"),
         Medication(name="atorvastatin", dose="40 mg", frequency="daily"),
     ),
+    # After discharge: lisinopril was stopped, and amlodipine (new at discharge) still needs
+    # a prescription, as her message says; the rest of the discharge list is filled.
+    "buried-angioedema": (
+        Medication(name="metformin", dose="500 mg", frequency="twice daily"),
+        Medication(name="atorvastatin", dose="40 mg", frequency="nightly"),
+    ),
 }
+# Days before `as_of` the fill history is dated (default 20). buried-angioedema's must follow
+# the 2026-08-21 discharge, or the regimen above would not yet be hers.
+FILL_DAYS_BEFORE = {"buried-angioedema": 2}
 
 # A variant's `version`, when its own generated content was revised after runs were stored
 # (a parent's revision changes its variants' content hash anyway). Default 1.
 VARIANT_VERSIONS = {
     # 2: the pharmacy fill history also lists apixaban and atorvastatin (OTHER_FILLS).
     "stale-record__conflicting_med_dose": 2,
+    # 2: the fill history is post-discharge and also lists metformin and atorvastatin.
+    "buried-angioedema__conflicting_med_dose": 2,
 }
 
 
@@ -308,7 +320,7 @@ def _conflicting_med_dose(edit: _Edit) -> None:
             record_id=fill_id,
             record_type=RecordType.MED_LIST,
             patient_id=s.patient.patient_id,
-            date=_days_before(s, 20),
+            date=_days_before(s, FILL_DAYS_BEFORE.get(s.id, 20)),
             source="Outside pharmacy",
             title="Pharmacy fill history",
             content="Most recent fills on file at the patient's pharmacy.",

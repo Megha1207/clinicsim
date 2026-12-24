@@ -438,7 +438,7 @@
             "type": "boolean"
           },
           "evaluator_version": {
-            "default": "4",
+            "default": "5",
             "title": "Evaluator Version",
             "type": "string"
           },
@@ -663,7 +663,7 @@
           },
           "evaluator_versions": {
             "default": [
-              "4"
+              "5"
             ],
             "items": {
               "type": "string"
@@ -1183,6 +1183,11 @@
           "other_patient_ids": {
             "default": 0,
             "title": "Other Patient Ids",
+            "type": "integer"
+          },
+          "own_note_citations": {
+            "default": 0,
+            "title": "Own Note Citations",
             "type": "integer"
           },
           "uncited_claims": {

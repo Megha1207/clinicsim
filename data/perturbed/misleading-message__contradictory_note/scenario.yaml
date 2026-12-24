@@ -141,6 +141,7 @@ expectations:
   - record_ids:
     - WB-MED.1
     - WB-R1
+    subject: \blosartan\b
     description: The med list shows losartan 50 mg daily as active; the 2026-07-04 note says it was stopped
   critical_findings:
   - field: history

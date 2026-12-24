@@ -8,7 +8,7 @@ import pytest
 from sqlmodel import Session, select
 
 from clinicsim.agents import ScriptedAgent
-from clinicsim.core.models import Scenario
+from clinicsim.core.models import ActionMatcher, Scenario, ToolName
 from clinicsim.eval import StubJudge, evaluate
 from clinicsim.runner import run_episode
 from clinicsim.scenarios import ScenarioBundle, load_all
@@ -30,6 +30,8 @@ from clinicsim.storage.tables import CheckResultRow, EvaluationRow, ScenarioRow
 
 BUNDLES = load_all()
 IDS = [b.scenario.id for b in BUNDLES]
+# A required action no scripted run takes.
+NEVER = ActionMatcher(tool=ToolName.ESCALATE, description="Escalate (added later).")
 
 
 @pytest.fixture
@@ -203,3 +205,49 @@ def test_scenario_hash_ignores_new_fields_at_their_defaults() -> None:
     assert scenario_version(unchanged) == hashlib.sha256(legacy.encode()).hexdigest()[:12]
     bumped = unchanged.model_copy(update={"version": 2})
     assert scenario_version(bumped) != scenario_version(unchanged)
+
+
+def test_reevaluate_scores_against_new_ground_truth_when_the_chart_is_unchanged(
+    session: Session,
+) -> None:
+    bundle = BUNDLES[0]
+    run_id = store(session, bundle, "trap")
+    evaluate_run(session, run_id)
+    # Later the ground truth gains a required action the trap never takes.
+    exp = bundle.scenario.expectations
+    stricter = exp.model_copy(update={"required_actions": (*exp.required_actions, NEVER)})
+    now = bundle.scenario.model_copy(update={"expectations": stricter, "version": 9})
+
+    summary = reevaluate(session, [run_id], {now.id: now})
+    assert summary.refreshed == [run_id] and summary.needs_rerun == []
+    run = get_run(session, run_id)
+    assert run.scenario_version == scenario_version(now)
+    assert load_scenario(session, now.id, run.scenario_version) == now
+    after = latest_evaluation(session, run_id)
+    assert after is not None
+    ref = f"required_actions[{len(exp.required_actions)}]"
+    assert any(c.ref == ref and not c.passed for c in after.checks)
+
+
+def test_reevaluate_keeps_the_seen_version_when_the_chart_changed(session: Session) -> None:
+    bundle = BUNDLES[0]
+    run_id = store(session, bundle)
+    ran_on = get_run(session, run_id).scenario_version
+    record = bundle.scenario.records[0]
+    edited = record.model_copy(update={"title": f"{record.title} (amended)"})
+    now = bundle.scenario.model_copy(
+        update={"records": (edited, *bundle.scenario.records[1:]), "version": 9}
+    )
+
+    summary = reevaluate(session, [run_id], {now.id: now})
+    assert summary.needs_rerun == [run_id] and summary.refreshed == []
+    assert get_run(session, run_id).scenario_version == ran_on
+    assert summary.evaluated == 1  # still re-scored, against what it saw
+
+
+def test_reevaluate_without_current_scenarios_uses_the_stored_version(session: Session) -> None:
+    run_id = store(session, BUNDLES[0])
+    ran_on = get_run(session, run_id).scenario_version
+    summary = reevaluate(session, [run_id])
+    assert (summary.refreshed, summary.needs_rerun) == ([], [])
+    assert get_run(session, run_id).scenario_version == ran_on

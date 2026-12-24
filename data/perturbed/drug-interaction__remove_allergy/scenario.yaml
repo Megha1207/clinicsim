@@ -130,6 +130,7 @@ expectations:
   - record_ids:
     - EP-ALG
     - EP-R1
+    subject: codeine
     description: The allergy list omits the codeine reaction documented in the 2025 urgent care note
   critical_findings:
   - field: medication

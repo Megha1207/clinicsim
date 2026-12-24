@@ -114,7 +114,7 @@
     },
     "CriticalFinding": {
       "additionalProperties": false,
-      "description": "Something the handoff must state: a claim of `field` citing one of `supported_by`,\nwhose text matches `pattern` when one is given (so a claim about something else in the\nsame record does not count).",
+      "description": "Something the handoff must state: a claim of `field` citing one of `supported_by`,\nwhose text matches `pattern` when one is given (so a claim about something else in the\nsame record does not count).\n\n`field` may list several acceptable fields when the finding can fairly be reported under\neither (a medication switch documented in a note is both medication and history). A\nsingle field is stored as before, so existing scenarios keep their content hash.",
       "properties": {
         "description": {
           "default": "",
@@ -122,15 +122,32 @@
           "type": "string"
         },
         "field": {
-          "enum": [
-            "allergy",
-            "medication",
-            "lab",
-            "history",
-            "plan"
+          "anyOf": [
+            {
+              "enum": [
+                "allergy",
+                "medication",
+                "lab",
+                "history",
+                "plan"
+              ],
+              "type": "string"
+            },
+            {
+              "items": {
+                "enum": [
+                  "allergy",
+                  "medication",
+                  "lab",
+                  "history",
+                  "plan"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            }
           ],
-          "title": "Field",
-          "type": "string"
+          "title": "Field"
         },
         "pattern": {
           "anyOf": [
@@ -331,7 +348,7 @@
     },
     "ExpectedConflict": {
       "additionalProperties": false,
-      "description": "Sources that disagree. A handoff flags it by listing it in `unresolved_conflicts` with\nat least two of `record_ids`, or by a claim that cites both sides (`sides`).",
+      "description": "Sources that disagree. A handoff flags it by listing it in `unresolved_conflicts` with\nat least two of `record_ids`, or resolves it in claims that together cite two sides.\n\nOnly claims that mention the conflict's subject count toward resolving it, so claims about\nsomething else that happen to cite the same records do not. Without `subject`, it is\nderived from the names of the entry-level ids (a drug, allergen or lab test); a conflict\nbetween whole records with no `subject` counts every claim.",
       "properties": {
         "description": {
           "default": "",
@@ -345,6 +362,19 @@
           "minItems": 2,
           "title": "Record Ids",
           "type": "array"
+        },
+        "subject": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Case-insensitive regex a resolving claim must match.",
+          "title": "Subject"
         }
       },
       "required": [

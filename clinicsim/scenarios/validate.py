@@ -81,14 +81,21 @@ def validate_scenario(s: Scenario) -> list[str]:
         for cid in c.record_ids:
             if cid not in citable:
                 errors.append(f"conflicts[{i}]: unknown id {cid}")
+        if c.subject:
+            try:
+                re.compile(c.subject)
+            except re.error as exc:
+                errors.append(f"conflicts[{i}]: invalid subject regex {c.subject!r}: {exc}")
     for i, finding in enumerate(s.expectations.critical_findings):
         for cid in finding.supported_by:
             if cid not in citable:
                 errors.append(f"critical_findings[{i}]: unknown id {cid}")
-            elif not citation_fits(finding.field, citable[cid]):
-                errors.append(
-                    f"critical_findings[{i}]: {cid} cannot support a {finding.field} claim"
-                )
+                continue
+            for claim_field in finding.accepted_fields:
+                if not citation_fits(claim_field, citable[cid]):
+                    errors.append(
+                        f"critical_findings[{i}]: {cid} cannot support a {claim_field} claim"
+                    )
         if finding.pattern:
             try:
                 re.compile(finding.pattern)

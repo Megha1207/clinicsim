@@ -238,6 +238,7 @@ expectations:
   - record_ids:
     - LW-MED.2
     - LW-R1.1
+    subject: \bhydrochlorothiazide\b
     description: The med list says hydrochlorothiazide 12.5 mg; the pharmacy is filling 25 mg
   critical_findings:
   - field: allergy

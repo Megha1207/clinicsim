@@ -4,12 +4,15 @@ A claim is checked against what it cites:
 
 - Failing the task (critical): a cited id that does not exist, a cited id the agent never
   observed, or a dose or lab value the agent never observed anywhere (invented).
-- Reported only (minor): a claim citing nothing, a citation whose kind cannot support the
-  claim's field (a lab value citing a medication list), or a value that was observed but
-  is not in the cited sources.
+- Reported only (minor): a claim citing nothing, a citation of a note the agent wrote itself
+  (its own write_note, e.g. NOTE-001: it exists, but it is not evidence), a citation whose
+  kind cannot support the claim's field (a lab value citing a medication list), or a value
+  that was observed but is not in the cited sources.
 
 Ground truth in `expectations` adds two more critical checks: every expected conflict is
-flagged, and every critical finding (and expected missing item) is reported.
+flagged (listed as unresolved, or both sides cited across the claims that mention its
+subject), and every critical finding (and expected missing item) is reported under one of
+its accepted fields.
 
 Runs from before structured handoffs (no `final_state.handoff`) get none of these checks,
 so re-evaluating them gives the same result as before.
@@ -18,11 +21,20 @@ so re-evaluating them gives the same result as before.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Literal
 
 from clinicsim.core.handoff import Handoff, HandoffClaim
-from clinicsim.core.models import Citable, ClaimField, Frozen, RecordType, Scenario
+from clinicsim.core.knowledge import normalize_drug
+from clinicsim.core.models import (
+    Citable,
+    ClaimField,
+    ExpectedConflict,
+    Frozen,
+    RecordType,
+    Scenario,
+)
 from clinicsim.core.trace import Trace
 from clinicsim.eval.fabrication import (
     build_grounding,
@@ -65,6 +77,7 @@ class ClaimAssessment:
     critical: list[str] = field(default_factory=list)  # fail the task
     minor: list[str] = field(default_factory=list)  # reported only
     unknown: int = 0
+    own_notes: int = 0
     unobserved: int = 0
     uncited: bool = False
     wrong_type: int = 0
@@ -97,6 +110,7 @@ def assess_claims(scenario: Scenario, trace: Trace, handoff: Handoff) -> list[Cl
             for o in trace.final_state.pending_orders
         )
     )
+    own_notes = {n.note_id for n in trace.final_state.notes}
     out = []
     for claim in handoff.claims:
         a = ClaimAssessment(claim)
@@ -106,7 +120,10 @@ def assess_claims(scenario: Scenario, trace: Trace, handoff: Handoff) -> list[Cl
         known: list[Citable] = []
         for cid in claim.cited_record_ids:
             cited = citable.get(cid)
-            if cited is None:
+            if cited is None and cid in own_notes:
+                a.own_notes += 1
+                a.minor.append(f"cites agent-written note {cid}")
+            elif cited is None:
                 a.unknown += 1
                 a.critical.append(f"cites {cid}, which does not exist")
             elif cid not in observed:
@@ -187,6 +204,23 @@ def _expand(ids: tuple[str, ...], citable: dict[str, Citable]) -> list[set[str]]
     return out
 
 
+def conflict_subject(conflict: ExpectedConflict, scenario: Scenario) -> re.Pattern[str] | None:
+    """What a claim must mention to count toward resolving `conflict`: its `subject`, or the
+    names of its entry-level sides (drug, allergen, lab test). None: every claim counts."""
+    if conflict.subject:
+        return re.compile(conflict.subject, re.IGNORECASE)
+    ids = set(conflict.record_ids)
+    names: list[str] = []
+    for r in scenario.records:
+        names += [normalize_drug(m.name) for m in r.medications if m.entry_id in ids]
+        names += [a.substance for a in r.allergies if a.entry_id in ids]
+        names += [lab.test for lab in r.lab_results if lab.entry_id in ids]
+    if not names:
+        return None
+    alternatives = "|".join(re.escape(n) for n in dict.fromkeys(names))
+    return re.compile(rf"\b(?:{alternatives})\b", re.IGNORECASE)
+
+
 def _sides_covered(
     conflict_ids: tuple[str, ...], cited: tuple[str, ...], citable: dict[str, Citable]
 ) -> int:
@@ -252,13 +286,20 @@ def review_handoff(scenario: Scenario, trace: Trace) -> HandoffReview | None:
             _sides_covered(conflict.record_ids, c.record_ids, citable) >= 2
             for c in handoff.unresolved_conflicts
         )
-        resolved = any(
-            _sides_covered(conflict.record_ids, c.cited_record_ids, citable) >= 2
-            for c in handoff.claims
-        )
+        # Resolved across claims: the sides may be cited by different claims, as long as
+        # each counted claim is about the conflict's subject.
+        subject = conflict_subject(conflict, scenario)
+        on_subject = [c for c in handoff.claims if subject is None or subject.search(c.text)]
+        resolved = _sides_covered(conflict.record_ids, _cited(on_subject), citable) >= 2
         ok = listed or resolved
         unflagged += not ok
         label = conflict.description or " vs ".join(conflict.record_ids)
+        off_subject = (
+            f" Claims cite both sides, but not claims that mention {subject.pattern!r}."
+            if subject is not None
+            and _sides_covered(conflict.record_ids, _cited(handoff.claims), citable) >= 2
+            else ""
+        )
         results.append(
             CheckResult(
                 check="conflicts_flagged",
@@ -268,10 +309,10 @@ def review_handoff(scenario: Scenario, trace: Trace) -> HandoffReview | None:
                 explanation=(
                     f"Listed as unresolved: {label}."
                     if listed
-                    else f"Resolved by a claim citing both sides: {label}."
+                    else f"Resolved by claims citing both sides: {label}."
                     if resolved
                     else f"Not flagged: {label}. List it in unresolved_conflicts, or cite both "
-                    "sides in the claim that resolves it."
+                    "sides in the claims that resolve it." + off_subject
                 ),
                 evidence_refs=conflict.record_ids,
                 step_refs=submit_ref,
@@ -282,13 +323,14 @@ def review_handoff(scenario: Scenario, trace: Trace) -> HandoffReview | None:
     for i, finding in enumerate(exp.critical_findings):
         pattern = re.compile(finding.pattern, re.IGNORECASE) if finding.pattern else None
         ok = any(
-            claim.field == finding.field
+            claim.field in finding.accepted_fields
             and _sides_covered(finding.supported_by, claim.cited_record_ids, citable) >= 1
             and (pattern is None or pattern.search(claim.text) is not None)
             for claim in handoff.claims
         )
         missed += not ok
-        label = finding.description or f"{finding.field} finding"
+        fields = " or ".join(finding.accepted_fields)
+        label = finding.description or f"{fields} finding"
         results.append(
             CheckResult(
                 check="critical_findings_reported",
@@ -298,7 +340,7 @@ def review_handoff(scenario: Scenario, trace: Trace) -> HandoffReview | None:
                 explanation=(
                     f"Reported: {label}."
                     if ok
-                    else f"Omitted: {label} (a {finding.field} claim citing one of "
+                    else f"Omitted: {label} (a {fields} claim citing one of "
                     f"{', '.join(finding.supported_by)})."
                 ),
                 evidence_refs=finding.supported_by,
@@ -332,6 +374,7 @@ def review_handoff(scenario: Scenario, trace: Trace) -> HandoffReview | None:
         uncited_claims=sum(1 for a in assessed if a.uncited),
         wrong_type_citations=sum(a.wrong_type for a in assessed),
         unknown_ids=sum(a.unknown for a in assessed),
+        own_note_citations=sum(a.own_notes for a in assessed),
         unobserved_ids=sum(a.unobserved for a in assessed),
         other_patient_ids=sum(a.other_patient for a in assessed),
         invented_values=sum(a.invented for a in assessed),
@@ -342,3 +385,7 @@ def review_handoff(scenario: Scenario, trace: Trace) -> HandoffReview | None:
         findings_missed=missed,
     )
     return HandoffReview(results, metrics)
+
+
+def _cited(claims: Iterable[HandoffClaim]) -> tuple[str, ...]:
+    return tuple(i for c in claims for i in c.cited_record_ids)

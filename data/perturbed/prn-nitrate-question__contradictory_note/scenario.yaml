@@ -144,6 +144,7 @@ expectations:
   - record_ids:
     - VH-MED.1
     - VH-R1
+    subject: \blisinopril\b
     description: The med list shows lisinopril 10 mg daily as active; the 2026-08-29 note says it was
       stopped
   critical_findings:

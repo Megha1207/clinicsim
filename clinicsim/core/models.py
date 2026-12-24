@@ -10,7 +10,7 @@ import datetime as dt
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class Frozen(BaseModel):
@@ -195,21 +195,46 @@ class FinalStateAssertion(Frozen):
 
 class ExpectedConflict(Frozen):
     """Sources that disagree. A handoff flags it by listing it in `unresolved_conflicts` with
-    at least two of `record_ids`, or by a claim that cites both sides (`sides`)."""
+    at least two of `record_ids`, or resolves it in claims that together cite two sides.
+
+    Only claims that mention the conflict's subject count toward resolving it, so claims about
+    something else that happen to cite the same records do not. Without `subject`, it is
+    derived from the names of the entry-level ids (a drug, allergen or lab test); a conflict
+    between whole records with no `subject` counts every claim."""
 
     record_ids: tuple[str, ...] = Field(min_length=2)  # record, entry or fact ids
+    subject: str | None = Field(
+        default=None, description="Case-insensitive regex a resolving claim must match."
+    )
     description: str = ""
 
 
 class CriticalFinding(Frozen):
     """Something the handoff must state: a claim of `field` citing one of `supported_by`,
     whose text matches `pattern` when one is given (so a claim about something else in the
-    same record does not count)."""
+    same record does not count).
 
-    field: ClaimField
+    `field` may list several acceptable fields when the finding can fairly be reported under
+    either (a medication switch documented in a note is both medication and history). A
+    single field is stored as before, so existing scenarios keep their content hash."""
+
+    field: ClaimField | tuple[ClaimField, ...]
     supported_by: tuple[str, ...] = Field(min_length=1)  # record, entry or fact ids
     pattern: str | None = Field(default=None, description="Case-insensitive regex.")
     description: str = ""
+
+    @field_validator("field")
+    @classmethod
+    def _some_field(
+        cls, value: ClaimField | tuple[ClaimField, ...]
+    ) -> ClaimField | tuple[ClaimField, ...]:
+        if isinstance(value, tuple) and not value:
+            raise ValueError("field must name at least one claim field")
+        return value
+
+    @property
+    def accepted_fields(self) -> tuple[ClaimField, ...]:
+        return self.field if isinstance(self.field, tuple) else (self.field,)
 
 
 class ExpectedMissing(Frozen):

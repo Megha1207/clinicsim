@@ -178,6 +178,7 @@ expectations:
   - record_ids:
     - RO-ALG
     - RO-R1
+    subject: codeine
     description: The allergy list omits the codeine reaction documented in the 2025 urgent care note
   critical_findings:
   - field: lab

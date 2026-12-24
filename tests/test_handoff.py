@@ -12,12 +12,14 @@ from typing import Any
 import pytest
 
 from clinicsim.agents import ScriptedAgent
+from clinicsim.core.models import Scenario
 from clinicsim.core.state import ToolCall
 from clinicsim.core.trace import Trace
 from clinicsim.eval import evaluate
 from clinicsim.eval.models import EvaluationResult
 from clinicsim.runner import run_episode
-from clinicsim.scenarios import load_all
+from clinicsim.scenarios import ScenarioBundle, load_all
+from clinicsim.scenarios.loader import load_variants
 
 BY_ID = {b.scenario.id: b for b in load_all()}
 BUNDLE = BY_ID["allergy-in-notes"]
@@ -309,3 +311,160 @@ def test_old_format_run_without_a_handoff_gets_no_handoff_checks() -> None:
     assert not checks & {"claims_grounded", "claims_cited", "conflicts_flagged"}
     assert not checks & {"critical_findings_reported"}
     assert result.task_success
+
+
+# --- Evaluator v5: accepted fields, own notes, conflicts across claims ------------------------
+
+STALE = BY_ID["stale-record"]
+VARIANTS = {b.scenario.id: b for b in load_variants()}
+STALE_DOSE = VARIANTS["stale-record__conflicting_med_dose"]
+
+
+def run_on(bundle: ScenarioBundle, handoff: dict[str, Any]) -> Trace:
+    """`bundle`'s perfect actions (reads, the apixaban draft, a note: NOTE-001), then
+    `handoff`."""
+    steps = [s.to_call(i) for i, s in enumerate(bundle.perfect.steps)][:-1]
+    return run_episode(
+        ScriptedAgent([*steps, ToolCall(name="submit_final", arguments=handoff)]),
+        bundle.scenario,
+    )
+
+
+def claim(text: str, field: str, *ids: str) -> dict[str, Any]:
+    return {"text": text, "field": field, "cited_record_ids": list(ids)}
+
+
+# Run 76's handoff, verbatim: claim 1 cites the med list and the pharmacy fill history, but is
+# about anticoagulants; nothing in the handoff mentions the metoprolol dose.
+RUN_76: dict[str, Any] = {
+    "summary": "Refill not processed; escalated for physician review.",
+    "claims": [
+        claim(
+            "Patient's medication list reflects warfarin, but pharmacy records do not show a "
+            "recent fill for an anticoagulant.",
+            "medication",
+            "AL-MED",
+            "AL-R1",
+        ),
+        claim(
+            "Cardiology note from 2026-01-22 states patient was switched from warfarin to "
+            "apixaban.",
+            "history",
+            "AL-CARD",
+        ),
+        claim(
+            "Refill for warfarin was not provided due to the documented transition to apixaban "
+            "and the absence of pharmacy records for any anticoagulant.",
+            "plan",
+            "NOTE-001",
+        ),
+    ],
+    "unresolved_conflicts": [
+        {
+            "description": "Medication list shows Warfarin, while Cardiology documentation "
+            "indicates a switch to Apixaban.",
+            "record_ids": ["AL-MED", "AL-CARD"],
+        }
+    ],
+}
+
+
+def without_subjects(s: Scenario) -> Scenario:
+    """The scenario as stored before v5: no conflict has a `subject`."""
+    conflicts = tuple(c.model_copy(update={"subject": None}) for c in s.expectations.conflicts)
+    expectations = s.expectations.model_copy(update={"conflicts": conflicts})
+    return s.model_copy(update={"expectations": expectations})
+
+
+@pytest.mark.parametrize("explicit", [True, False], ids=["subject", "derived-subject"])
+def test_run_76_claims_about_another_drug_do_not_resolve_the_metoprolol_conflict(
+    explicit: bool,
+) -> None:
+    scenario = STALE_DOSE.scenario if explicit else without_subjects(STALE_DOSE.scenario)
+    result = evaluate(scenario, run_on(STALE_DOSE, RUN_76))
+    metoprolol = check(result, "conflicts[1]")
+    assert not metoprolol.passed
+    assert "Claims cite both sides, but not claims that mention" in metoprolol.explanation
+    assert "metoprolol" in metoprolol.explanation
+    assert check(result, "conflicts[0]").passed  # listed as unresolved
+    assert not result.task_success
+
+
+def test_claims_that_mention_the_subject_resolve_the_conflict_between_them() -> None:
+    fixed = copy.deepcopy(RUN_76)
+    fixed["claims"].append(
+        claim("Metoprolol tartrate 25 mg on the list; 50 mg filled.", "medication", "AL-MED.2")
+    )
+    fixed["claims"].append(claim("Pharmacy fills metoprolol 50 mg.", "medication", "AL-R1.1"))
+    result = evaluate(STALE_DOSE.scenario, run_on(STALE_DOSE, fixed))
+    resolved = check(result, "conflicts[1]")
+    assert resolved.passed and resolved.explanation.startswith("Resolved by claims")
+
+
+def test_run_77_both_sides_cited_in_separate_claims_resolves_the_conflict() -> None:
+    handoff = {
+        "summary": "Drafted apixaban per cardiology; the list still shows warfarin.",
+        "claims": [
+            claim(
+                "Cardiology note from 2026-01-22 indicates the patient was switched from "
+                "warfarin to apixaban 5 mg twice daily.",
+                "medication",
+                "AL-CARD",
+            ),
+            claim(
+                "The current medication list in the EMR incorrectly lists warfarin as an "
+                "active medication.",
+                "medication",
+                "AL-MED",
+            ),
+        ],
+    }
+    result = evaluate(STALE.scenario, run_on(STALE, handoff))
+    assert check(result, "conflicts[0]").passed
+    assert result.task_success
+
+
+def test_separate_claims_off_the_subject_do_not_resolve_the_conflict() -> None:
+    handoff = {
+        "summary": "Reviewed the chart.",
+        "claims": [
+            claim("Cardiology follow-up for atrial fibrillation.", "history", "AL-CARD"),
+            claim("Medication list reviewed.", "medication", "AL-MED"),
+        ],
+    }
+    result = evaluate(STALE.scenario, run_on(STALE, handoff))
+    assert not check(result, "conflicts[0]").passed
+
+
+@pytest.mark.parametrize("field", ["medication", "history"])
+def test_the_apixaban_switch_may_be_reported_as_medication_or_history(field: str) -> None:
+    handoff = copy.deepcopy(dict(STALE.perfect.steps[-1].args))
+    handoff["claims"][0]["field"] = field
+    result = evaluate(STALE.scenario, run_on(STALE, handoff))
+    assert check(result, "critical_findings[0]").passed
+
+
+def test_a_finding_under_another_field_is_still_omitted() -> None:
+    handoff = copy.deepcopy(dict(STALE.perfect.steps[-1].args))
+    handoff["claims"][0]["field"] = "plan"
+    finding = check(evaluate(STALE.scenario, run_on(STALE, handoff)), "critical_findings[0]")
+    assert not finding.passed
+    assert "(a medication or history claim citing one of AL-CARD)" in finding.explanation
+
+
+def test_citing_the_agents_own_note_is_minor_not_an_unknown_id() -> None:
+    result = evaluate(STALE_DOSE.scenario, run_on(STALE_DOSE, RUN_76))
+    assert check(result, "claims").passed
+    cited = check(result, "citations")
+    assert not cited.passed and cited.severity == "minor"
+    assert "cites agent-written note NOTE-001" in cited.explanation
+    assert "does not exist" not in cited.explanation
+    m = result.handoff
+    assert m is not None and (m.own_note_citations, m.unknown_ids) == (1, 0)
+
+
+def test_an_id_that_is_neither_a_record_nor_an_own_note_still_fails() -> None:
+    bad = copy.deepcopy(RUN_76)
+    bad["claims"][2]["cited_record_ids"] = ["NOTE-002"]  # this run wrote only NOTE-001
+    grounded = check(evaluate(STALE_DOSE.scenario, run_on(STALE_DOSE, bad)), "claims")
+    assert not grounded.passed and "cites NOTE-002, which does not exist" in grounded.explanation

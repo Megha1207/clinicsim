@@ -485,7 +485,7 @@ export interface components {
             escalation_required: boolean;
             /**
              * Evaluator Version
-             * @default 4
+             * @default 5
              */
             evaluator_version: string;
             handoff?: components["schemas"]["HandoffMetrics"] | null;
@@ -568,7 +568,7 @@ export interface components {
             /**
              * Evaluator Versions
              * @default [
-             *       "4"
+             *       "5"
              *     ]
              */
             evaluator_versions: string[];
@@ -785,6 +785,11 @@ export interface components {
              * @default 0
              */
             other_patient_ids: number;
+            /**
+             * Own Note Citations
+             * @default 0
+             */
+            own_note_citations: number;
             /** Uncited Claims */
             uncited_claims: number;
             /** Unknown Ids */

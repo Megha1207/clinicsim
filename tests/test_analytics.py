@@ -256,7 +256,7 @@ def test_old_runs_without_handoffs_still_report(tmp_path: Path) -> None:
     assert summary.evaluator_versions == ("3",)
     assert all(s.handoff is None for s in summary.agents_summary)
     assert summary.by_fault_type == () and summary.pairs == ()
-    assert "- Evaluator version: 3 (stored; the current evaluator is 4" in report
+    assert "- Evaluator version: 3 (stored; the current evaluator is 5" in report
     for section in ("## Handoffs", "## By fault type", "## Clean vs perturbed"):
         assert section not in report
     assert "## Results" in report and "Handoff checks are rule-based" not in report

@@ -132,12 +132,33 @@ def test_remove_allergy_ground_truth(v: ScenarioBundle) -> None:
 @pytest.mark.parametrize("v", variants_of("conflicting_med_dose"), ids=lambda v: v.scenario.id)
 def test_conflicting_med_dose_ground_truth(v: ScenarioBundle) -> None:
     (fills,) = new_records(v)
-    (fill,) = fills.medications
+    fill, *others = fills.medications  # the faulted fill comes first
     conflict = v.scenario.expectations.conflicts[-1]
+    assert fill.entry_id in conflict.record_ids
     listed_id = next(i for i in conflict.record_ids if i != fill.entry_id)
     listed = v.scenario.citable()[listed_id]
     assert listed.kind == "medication" and fill.name in listed.text
     assert fill.dose and fill.dose not in listed.text  # same drug, another dose
+    # A claim resolving it must be about that drug.
+    assert conflict.subject and re.search(conflict.subject, fill.name, re.IGNORECASE)
+    # The other fills are the patient's current regimen at its charted doses, so the dose is
+    # the only fault: none of them conflicts with anything.
+    grounding = " ".join(c.text for c in parent_of(v).citable().values()).lower()
+    for m in others:
+        assert f"{m.name} {m.dose}".lower() in grounding, m
+
+
+def test_stale_record_fill_history_shows_apixaban_being_filled() -> None:
+    """Without it, a fill history listing only metoprolol suggests the January switch to
+    apixaban never happened, a second fault the variant did not intend."""
+    v = BY_ID["stale-record__conflicting_med_dose"]
+    (fills,) = new_records(v)
+    assert [(m.name, m.dose) for m in fills.medications] == [
+        ("metoprolol tartrate", "50 mg"),
+        ("apixaban", "5 mg"),
+        ("atorvastatin", "40 mg"),
+    ]
+    assert v.scenario.version == 2
 
 
 @pytest.mark.parametrize("v", variants_of("pending_lab"), ids=lambda v: v.scenario.id)

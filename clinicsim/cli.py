@@ -671,20 +671,36 @@ def reevaluate(
     all_runs: Annotated[bool, typer.Option("--all", help="Re-evaluate every stored run.")] = False,
     db: DbOption = None,
 ) -> None:
-    """Re-run the current deterministic evaluator over stored traces. Nothing is re-executed."""
+    """Re-run the current deterministic evaluator over stored traces. Nothing is re-executed.
+
+    A run whose scenario has since changed only in ground truth is scored against the current
+    scenario files; one whose chart changed is scored against what it ran on, and listed as
+    needing a rerun."""
     from clinicsim.eval.models import EVALUATOR_VERSION
     from clinicsim.storage import list_runs
     from clinicsim.storage import reevaluate as reevaluate_runs
 
     if bool(run_id) == all_runs:
         raise typer.BadParameter("pass --run-id (one or more) or --all, not both")
+    current = {b.scenario.id: b.scenario for b in [*load_all(), *load_variants()]}
     with Session(_engine(db)) as session:
         ids = run_id or [r.id for r in list_runs(session) if r.id is not None]
         try:
-            summary = reevaluate_runs(session, ids)
+            summary = reevaluate_runs(session, ids, current)
         except KeyError as exc:
             raise typer.BadParameter(str(exc), param_hint="--run-id") from exc
     typer.echo(f"Re-evaluated {summary.evaluated} runs with evaluator v{EVALUATOR_VERSION}.")
+    if summary.refreshed:
+        typer.echo(
+            "Scored against the current ground truth (chart unchanged): "
+            f"{', '.join(map(str, summary.refreshed))}"
+        )
+    if summary.needs_rerun:
+        typer.secho(
+            "Scenario chart changed since these ran; scored against the version they saw, "
+            f"rerun to test the current one: {', '.join(map(str, summary.needs_rerun))}",
+            fg="yellow",
+        )
     if summary.changed:
         typer.echo(f"task_success changed for runs: {', '.join(map(str, summary.changed))}")
     if summary.skipped:

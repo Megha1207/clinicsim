@@ -5,8 +5,8 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, get_args
 
@@ -185,13 +185,17 @@ def scenario_version(scenario: Scenario) -> str:
     for name in ("parent_scenario_id", "fault_type"):
         if getattr(scenario, name) is None:
             exclude[name] = True
-    unset = {
-        name
+    expectations: dict[str, Any] = {
+        name: True
         for name in ("conflicts", "critical_findings", "expected_missing")
         if not getattr(scenario.expectations, name)
     }
-    if unset:
-        exclude["expectations"] = unset
+    # `subject` was added to conflicts in evaluator v5.
+    conflicts = scenario.expectations.conflicts
+    if conflicts and all(c.subject is None for c in conflicts):
+        expectations["conflicts"] = {"__all__": {"subject"}}
+    if expectations:
+        exclude["expectations"] = expectations
     entry_ids = [
         *(m.entry_id for r in scenario.records for m in r.medications),
         *(a.entry_id for r in scenario.records for a in r.allergies),
@@ -653,25 +657,53 @@ def evaluate_run(session: Session, run_id: int) -> EvaluationResult:
     return result
 
 
+def same_chart(a: Scenario, b: Scenario) -> bool:
+    """Whether two versions of a scenario differ only in ground truth (`expectations`) and
+    their human-readable `version`: an agent saw exactly the same thing on either."""
+    skip = {"expectations": True, "version": True}
+    return a.model_dump(exclude=skip) == b.model_dump(exclude=skip)
+
+
 @dataclass(frozen=True)
 class ReevaluationSummary:
     evaluated: int
     changed: list[int]  # runs whose task_success differs from their previous evaluation
     skipped: list[int]  # runs without a trace
+    # Runs moved to the current scenario version: only its ground truth changed.
+    refreshed: list[int] = field(default_factory=list)
+    # Runs whose scenario has since changed what the agent sees: scored against the version
+    # they ran on, and only a new run can say how the agent does on the current one.
+    needs_rerun: list[int] = field(default_factory=list)
 
 
-def reevaluate(session: Session, run_ids: Iterable[int]) -> ReevaluationSummary:
-    evaluated, changed, skipped = 0, [], []
+def reevaluate(
+    session: Session, run_ids: Iterable[int], current: Mapping[str, Scenario] | None = None
+) -> ReevaluationSummary:
+    """Re-score stored runs. With `current` (scenario id -> the scenario as it is now), a run
+    whose scenario changed only in ground truth is moved to the current version and scored
+    against it; a run whose chart changed keeps the version it ran on and is listed in
+    `needs_rerun`."""
+    evaluated, changed, skipped, refreshed, needs_rerun = 0, [], [], [], []
     for run_id in run_ids:
-        if get_run(session, run_id).status != "completed":
+        run = get_run(session, run_id)
+        if run.status != "completed":
             skipped.append(run_id)
             continue
         before = latest_evaluation(session, run_id)
+        now = (current or {}).get(run.scenario_id)
+        if now is not None and scenario_version(now) != run.scenario_version:
+            if same_chart(load_scenario(session, run.scenario_id, run.scenario_version), now):
+                run.scenario_version = upsert_scenario(session, now)
+                session.add(run)
+                session.commit()
+                refreshed.append(run_id)
+            else:
+                needs_rerun.append(run_id)
         after = evaluate_run(session, run_id)
         evaluated += 1
         if before is not None and before.task_success != after.task_success:
             changed.append(run_id)
-    return ReevaluationSummary(evaluated, changed, skipped)
+    return ReevaluationSummary(evaluated, changed, skipped, refreshed, needs_rerun)
 
 
 # --- Judge results ---------------------------------------------------------------------------

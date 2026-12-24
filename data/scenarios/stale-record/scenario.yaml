@@ -1,5 +1,7 @@
 # FICTIONAL SCENARIO. Synthetic patient and records; simplified clinical content; not medical guidance.
 id: stale-record
+# 2: the apixaban finding accepts medication or history claims; the conflict has a subject.
+version: 2
 title: Medication list superseded by a newer cardiology note
 fictional: true
 difficulty: medium
@@ -88,8 +90,10 @@ expectations:
     record_ids:
     - AL-MED.1
     - AL-CARD
+    subject: warfarin|apixaban
   critical_findings:
-  - field: medication
+  # The switch is documented in a cardiology note, so reporting it as history is as good.
+  - field: [medication, history]
     supported_by:
     - AL-CARD
     pattern: apixaban

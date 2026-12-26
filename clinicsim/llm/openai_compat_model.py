@@ -28,6 +28,12 @@ Ollama (https://docs.ollama.com/api/openai-compatibility, checked 2026-11-04), l
 - if nothing is listening there, the call fails at once with an LLMConfigError saying
   Ollama is not running, instead of an infra_error per run.
 
+Gemma (gemini/gemma-4-26b-a4b-it, observed 2026-12-26): even with reasoning effort `none` it
+sometimes writes its reasoning into the message content as `<thought>...</thought>`. For
+Gemma models those blocks (and an unclosed one, cut off at the end) are removed from the
+content before anything else sees it: the agent's text, the stored call and the replayed
+message all get the cleaned content.
+
 The assistant message of each response is replayed unchanged on the next request (extra
 fields included, so any provider-specific data such as thought signatures survives).
 
@@ -48,6 +54,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -77,6 +84,8 @@ CONNECTION_RETRIES = 2  # incl. timeouts, which have already waited a long time
 SERVER_ERROR_RETRIES = 5
 SERVER_BACKOFF_SECONDS = 4.0
 MAX_SERVER_BACKOFF_SECONDS = 60.0
+# A complete <thought> block, or an unclosed one running to the end of the content.
+_THOUGHT_BLOCK = re.compile(r"<thought>.*?(?:</thought>|\Z)", re.DOTALL | re.IGNORECASE)
 
 __all__ = ["MAX_RETRY_WAIT_SECONDS", "OpenAICompatChatModel"]
 
@@ -210,13 +219,18 @@ class OpenAICompatChatModel:
             raise _empty_response_error(self.endpoint, response)
         choice = response.choices[0]
         message = choice.message
+        raw = message.model_dump(mode="json", exclude_none=True)
+        content = message.content
+        if content and _writes_thought_tags(self.model_id):
+            content = strip_thoughts(content)
+            raw["content"] = content
         calls = tuple(
             LLMToolCall(c.id, c.function.name, parse_arguments(c.function.arguments))
             for c in (message.tool_calls or [])
             if getattr(c, "function", None) is not None
         )
         refusal = getattr(message, "refusal", None)
-        text = (message.content or refusal or "").strip() or None
+        text = (content or refusal or "").strip() or None
         stop = "refusal" if refusal else _FINISH_REASONS.get(choice.finish_reason or "", "")
         if not stop:
             stop = "tool_use" if calls else "end_turn"
@@ -225,7 +239,7 @@ class OpenAICompatChatModel:
             tool_calls=calls,
             stop_reason=stop,
             usage=_usage(response.usage),
-            raw=message.model_dump(mode="json", exclude_none=True),
+            raw=raw,
             provider=self.source,
         )
 
@@ -314,6 +328,16 @@ class OpenAICompatChatModel:
                 for c in response.tool_calls
             ]
         return [out]
+
+
+def _writes_thought_tags(model_id: str) -> bool:
+    """Gemma models, on any endpoint (Gemini's `gemma-4-...`, Ollama's `gemma3:...`)."""
+    return model_id.lower().startswith("gemma")
+
+
+def strip_thoughts(content: str) -> str:
+    """Remove `<thought>...</thought>` blocks (and a trailing unclosed one) from content."""
+    return _THOUGHT_BLOCK.sub("", content).strip()
 
 
 def _usage(usage: Any) -> TokenUsage:

@@ -197,6 +197,53 @@ def test_own_turns_are_replayed_unchanged_with_extra_fields() -> None:
     assert wire[3] == {"role": "tool", "tool_call_id": "call_1", "content": '{"ok": true}'}
 
 
+GEMMA = "gemma-4-26b-a4b-it"
+
+
+def test_gemma_thought_blocks_are_stripped_before_use_storage_and_replay() -> None:
+    first = completion(
+        "<thought>I will now review the TSH lab result.</thought>Opening R1.",
+        tool_calls=[SIGNED_CALL],
+        finish="tool_calls",
+    )
+    final = completion("<thought>\n * Constraint: be brief.\n</thought>Done. <thought>x</thought>")
+    rec = Completions(first, final)
+    model, _ = gemini(rec, effort="none", model_id=GEMMA)
+
+    response = model.complete("s", [UserText("hi")], TOOLS)
+    assert response.text == "Opening R1."
+    assert response.raw is not None and response.raw["content"] == "Opening R1."
+    assert response.tool_calls == (LLMToolCall("call_1", "get_record", {"record_id": "R1"}),)
+
+    history: list[Message] = [
+        UserText("hi"),
+        AssistantTurn(response),
+        ToolResults((ToolResult("call_1", '{"ok": true}'),)),
+    ]
+    out = model.complete("s", history, TOOLS)
+    assistant = rec.calls[1]["messages"][2]
+    assert assistant["content"] == "Opening R1."
+    assert assistant["tool_calls"][0]["extra_content"] == {
+        "google": {"thought_signature": "sig-abc"}
+    }
+    assert out.text == "Done."
+
+
+def test_gemma_reply_that_is_only_thought_has_no_text() -> None:
+    # A closed block alone, and an unclosed one cut off at the end of the reply.
+    for content in ("<thought>planning</thought>", "<thought>planning, then out of tokens"):
+        model, _ = gemini(Completions(completion(content)), effort="none", model_id=GEMMA)
+        out = model.complete("s", [UserText("x")], [])
+        assert out.text is None
+        assert out.raw is not None and out.raw["content"] == ""
+
+
+def test_thought_tags_are_left_alone_for_other_models() -> None:
+    model, _ = gemini(Completions(completion("<thought>kept</thought>Hi.")))
+    out = model.complete("s", [UserText("x")], [])
+    assert out.text == "<thought>kept</thought>Hi."
+
+
 def test_turns_from_other_providers_are_rebuilt() -> None:
     rec = Completions(completion("ok"))
     model, _ = gemini(rec)

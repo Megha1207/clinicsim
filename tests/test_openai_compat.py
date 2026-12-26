@@ -31,6 +31,7 @@ from clinicsim.llm import (
     ToolResult,
     ToolResults,
     UserText,
+    describe_error,
     describe_model,
     infra_error_kind,
     make_chat_model,
@@ -579,3 +580,35 @@ def test_free_tier_run_is_labelled_in_the_report(
     assert "requests_per_minute: at most 30 (--rpm)" in report
     assert "Run on a free tier: gemini/gemini-3.8-flash" in report
     assert "- Runs: 1 (0 infra errors, 0 incomplete)" in report
+
+
+def test_stored_quota_errors_keep_the_quota_id_despite_a_long_message() -> None:
+    """Gemini's 429 message is long; the quota id (per minute or per day?) must survive
+    the 300-character trim, or the stored error cannot say which limit was hit."""
+    body = [
+        {
+            "error": {
+                "code": 429,
+                "status": "RESOURCE_EXHAUSTED",
+                "message": "You exceeded your current quota, please check your plan and billing "
+                "details. For more information on this error, head to: "
+                "https://aistudio.google.com/docs/rate-limits. To monitor your current usage, "
+                "head to: https://ai.dev/rate-limit. * Quota exceeded for metric: "
+                "generativelanguage.googleapis.com/generate_content_free_tier_requests, "
+                "limit: 20, model: gemini-3.8-flash",
+                "details": [
+                    {
+                        "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+                        "violations": [
+                            {"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}
+                        ],
+                    }
+                ],
+            }
+        }
+    ]
+    exc = rate_limited(body=body)
+    stored = describe_error(exc)
+    assert len(stored) <= 300
+    assert "quota: GenerateRequestsPerDayPerProjectPerModel-FreeTier" in stored
+    assert infra_error_kind(exc) == "quota"

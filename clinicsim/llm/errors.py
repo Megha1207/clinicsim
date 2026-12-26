@@ -154,9 +154,12 @@ def _body_summary(body: Any) -> str:
         for key in ("status", "code", "type")
         if isinstance(error.get(key), str) and error[key]
     ]
-    if error.get("message"):
-        parts.append(str(error["message"]))
+    # Quota ids go before the message: providers' messages are long, and the stored error
+    # is trimmed, so an id after them was cut off; the id says which limit (per minute or
+    # per day) was hit.
     quotas = _quota_ids(error)
     if quotas:
         parts.append("quota: " + ", ".join(quotas))
+    if error.get("message"):
+        parts.append(str(error["message"]))
     return " - ".join(dict.fromkeys(parts))  # drop repeats, keep order

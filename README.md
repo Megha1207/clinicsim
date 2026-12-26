@@ -263,8 +263,8 @@ and an estimate of tokens and cost per model:
 - `--rpm N` (also on `run`) allows at most N requests per minute per model, shared by all
   workers and the judge. A 429 is retried after the wait the server asks for (`retry-after`
   header, or Google's `RetryInfo` delay in the body), and with exponential backoff if it gives
-  none. It is retried at most 3 times, and not at all if the wait is over 120 s (e.g. a daily
-  quota). A 429 that still fails is recorded as an `infra_error` and excluded from the metrics.
+  none. It is retried at most 3 times, and not at all for an exhausted quota (a daily quota,
+  no credits, or a wait over 120 s). A 429 that still fails is recorded as an `infra_error` and excluded from the metrics.
   For Gemini, Groq and Ollama, 5xx responses (e.g. a 503 "model is overloaded") are retried for about two
   minutes (waits of 4, 8, 16, 32 and 60 s, or the server's `retry-after`). 400-type errors
   other than 429 are never retried. OpenAI and Anthropic calls are paced too, but those SDKs'
@@ -277,9 +277,13 @@ and an estimate of tokens and cost per model:
   change between invocations (the cap applies to each invocation's spend). `--fresh` starts a
   new experiment instead.
 - **Circuit breaker.** If `--stop-after-outages N` (default 3) consecutive runs of one model
-  end in a 503 or an exhausted quota (a daily quota, no credits, or a retry-after over
-  120 s), the experiment is paused: no further run starts, the reason is printed and stored
-  in the report, and the command exits with code 3. Rerun it later to resume.
+  end in a 503, the experiment is paused: no further run starts, the reason is printed and
+  stored in the report, and the command exits with code 3. Rerun it later to resume.
+- **Exhausted quota.** As soon as one run of a model ends on an exhausted quota (a daily
+  quota, no credits, or a retry-after over 120 s), that model's runs not yet started are
+  skipped instead of failing one by one; the other models carry on. The experiment is then
+  paused (exit code 3), and the command to resume it once the quota resets is printed: the
+  same options, without `--fresh`.
 - **Timeouts.** Every HTTP request times out after 120 s (10 s to connect); the SDKs'
   default of 600 s per read once let a single request that Gemini accepted but never answered
   block a run for half an hour. Each run also has a wall-clock limit, `--run-timeout`

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import shlex
 import time
 from collections import Counter
 from pathlib import Path
@@ -323,6 +324,7 @@ def run(
 
 @app.command()
 def experiment(
+    ctx: typer.Context,
     models: Annotated[
         str | None,
         typer.Option(help="Comma-separated provider/model-id list. Required; no default."),
@@ -367,7 +369,7 @@ def experiment(
         typer.Option(
             min=1,
             help="Circuit breaker: pause the experiment after this many consecutive runs of "
-            "one model fail with a 503 or an exhausted quota.",
+            "one model fail with a 503. (An exhausted quota stops that model at once.)",
         ),
     ] = DEFAULT_BREAKER_THRESHOLD,
     run_timeout: RunTimeoutOption = DEFAULT_RUN_TIMEOUT_SECONDS,
@@ -536,12 +538,16 @@ def experiment(
         except KeyboardInterrupt:
             interrupted = True
         trip = breaker.tripped
+        exhausted = dict(breaker.exhausted)
         stopped = budget is not None and budget.exceeded
         status, reason = "completed", None
         if interrupted:
             status, reason = "interrupted", "stopped by the user (Ctrl+C)"
         elif trip is not None:
-            status, reason = "paused", trip.describe()
+            status, reason = "paused", f"circuit breaker: {trip.describe()}"
+        elif exhausted:
+            status = "paused"
+            reason = "; ".join(_quota_stop(m, error) for m, error in exhausted.items())
         elif stopped:
             status = "budget_exceeded"
         # Record the final status first, so the report can say why the experiment stopped.
@@ -568,6 +574,23 @@ def experiment(
         )
         typer.echo(f"Report so far: {path}")
         raise typer.Exit(code=3)
+    if exhausted:
+        left_by_model = Counter(j.spec.model for j in left.jobs)
+        for model, error in exhausted.items():
+            typer.secho(
+                f"Stopped {model}: 429 with an exhausted quota (e.g. the free tier's daily "
+                f"limit). Its {left_by_model[model]} unfinished runs were stopped instead of "
+                "failing one by one; other models carried on.",
+                fg="red",
+            )
+            typer.echo(f"  Error: {error or 'no details'}")
+        typer.echo(
+            f"Experiment {experiment_id} paused with {len(left.jobs)} runs not finished. "
+            "Once the quota resets, resume it (completed runs are kept):\n"
+            f"  {_resume_command(ctx)}"
+        )
+        typer.echo(f"Report so far: {path}")
+        raise typer.Exit(code=3)
     if stopped:
         assert budget is not None
         typer.secho(
@@ -582,6 +605,37 @@ def experiment(
             fg="yellow",
         )
     typer.echo(f"Experiment {experiment_id} done. Report: {path}")
+
+
+def _quota_stop(model: str, error: str | None) -> str:
+    """An experiment's stop reason for a model stopped by an exhausted quota."""
+    return (
+        f"Stopped {model}: 429 with an exhausted quota (e.g. the free tier's daily limit); "
+        f"error: {error or 'no details'}"
+    )
+
+
+def _resume_command(ctx: typer.Context) -> str:
+    """The current command with the options given on the command line, minus --fresh, so
+    that running it resumes this experiment."""
+    words = ["uv", "run", "clinicsim", ctx.info_name or "experiment"]
+    for param in ctx.command.params:
+        name = param.name
+        if name is None or name == "fresh" or not param.opts[0].startswith("--"):
+            continue
+        source = ctx.get_parameter_source(name)
+        if source is None or source.name != "COMMANDLINE":
+            continue
+        value = ctx.params[name]
+        flag = getattr(param, "is_flag", False)
+        negative = param.secondary_opts[0] if param.secondary_opts else None
+        if flag and value:
+            words.append(param.opts[0])
+        elif flag and negative:
+            words.append(negative)
+        elif not flag:
+            words += [param.opts[0], str(value)]
+    return shlex.join(words)
 
 
 def _resume_summary(experiment_id: int, status: str, plan: ResumePlan, total: int) -> str:

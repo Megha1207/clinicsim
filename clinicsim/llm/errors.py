@@ -21,8 +21,6 @@ MAX_ERROR_CHARS = 300
 KEY_ENV_VARS = ("OPENAI_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "ANTHROPIC_API_KEY")
 # Infra error kinds that mean the model cannot serve requests for now; several in a row trip
 # the circuit breaker.
-OUTAGE_KINDS = frozenset({"unavailable", "quota"})
-
 # Each pattern's last group, or the whole match if it has no group, is replaced.
 _REDACTIONS = (
     re.compile(r"AIza[0-9A-Za-z_\-]{20,}"),  # Google API keys

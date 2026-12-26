@@ -328,13 +328,30 @@ def test_the_judge_must_differ_from_tested_groq_and_ollama_models(
     ("spec", "error"),
     [
         (GPT_OSS, status_error(openai.InternalServerError, 503)),
-        (GPT_OSS, status_error(openai.RateLimitError, 429, **{"retry-after": "3600"})),
         (LOCAL, status_error(openai.InternalServerError, 503)),
     ],
 )
 def test_the_breaker_trips_on_groq_and_ollama_outages(
     spec: str, error: Exception, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    done, breaker = _run_failing(spec, error, tmp_path, monkeypatch)
+    assert breaker.tripped is not None and breaker.tripped.model == spec
+    assert len(done) == 3
+    assert all(d.outcome.status == "infra_error" for d in done)
+
+
+def test_an_exhausted_groq_quota_stops_that_model_after_one_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    error = status_error(openai.RateLimitError, 429, **{"retry-after": "3600"})
+    done, breaker = _run_failing(GPT_OSS, error, tmp_path, monkeypatch)
+    assert breaker.tripped is None and list(breaker.exhausted) == [GPT_OSS]
+    assert [(d.outcome.status, d.outcome.error_kind) for d in done] == [("infra_error", "quota")]
+
+
+def _run_failing(
+    spec: str, error: Exception, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[list[Any], CircuitBreaker]:
     def failing(model_spec: str, **kwargs: Any) -> Any:
         assert model_spec == spec
         provider, model_id = split_spec(model_spec)
@@ -352,6 +369,4 @@ def test_the_breaker_trips_on_groq_and_ollama_outages(
     breaker = CircuitBreaker(threshold=3)
     with Session(make_engine(f"sqlite:///{tmp_path / 'b.db'}")) as session:
         done = run_jobs(session, jobs, workers=1, breaker=breaker)
-    assert breaker.tripped is not None and breaker.tripped.model == spec
-    assert len(done) == 3
-    assert all(d.outcome.status == "infra_error" for d in done)
+    return done, breaker

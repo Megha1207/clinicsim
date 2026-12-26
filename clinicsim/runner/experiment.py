@@ -3,8 +3,9 @@
 An experiment is resumable: `plan_resume` keeps its completed runs and plans a retry for
 every run that ended as infra_error or incomplete (the old attempt stays in the database,
 marked superseded) and for every run never started. A `CircuitBreaker` stops the experiment
-when a model keeps failing with outages (503s, exhausted quotas) instead of spending every
-remaining run on infra errors.
+when a model keeps failing with 503s, and stops one model's remaining runs as soon as one ends
+on an exhausted quota (e.g. the free tier's daily limit), instead of spending every remaining
+run on infra errors.
 """
 
 from __future__ import annotations
@@ -29,7 +30,6 @@ from clinicsim.eval import EvaluationResult, RubricJudge
 from clinicsim.llm import LLMConfigError, RateLimits, describe_error, infra_error_kind
 from clinicsim.llm.budget import Budget, BudgetExceeded
 from clinicsim.llm.calls import CallContext, EventSink, RunCancelled, call_context
-from clinicsim.llm.errors import OUTAGE_KINDS
 from clinicsim.runner.episode import EpisodeRecorder, run_episode
 from clinicsim.runner.heartbeat import Heartbeat
 from clinicsim.scenarios.loader import ScenarioBundle
@@ -157,7 +157,7 @@ def plan_resume(session: Session, experiment_id: int, jobs: Sequence[RunJob]) ->
 @dataclass(frozen=True)
 class Trip:
     model: str  # provider/model-id
-    kind: str  # the outage kind of the last failure: unavailable | quota
+    kind: str  # the outage kind of the last failure: unavailable
     count: int
     last_error: str | None
 
@@ -174,14 +174,24 @@ class Trip:
 
 @dataclass
 class CircuitBreaker:
-    """Trips when `threshold` consecutive runs of one model end in an outage (a 503 or an
-    exhausted quota, after the adapter's own retries). Any other outcome of that model's runs
-    resets its count. Thread-safe."""
+    """Trips when `threshold` consecutive runs of one model end in a 503 (after the
+    adapter's own retries); any other outcome of that model's runs resets its count.
+
+    A run that ends on an exhausted quota (the free tier's daily limit, no credits) stops
+    only its model: that model's runs not yet started are skipped (`skips`), and the other
+    models carry on. Thread-safe."""
 
     threshold: int = DEFAULT_BREAKER_THRESHOLD
     tripped: Trip | None = None
+    # Models stopped by an exhausted quota, with the error of the run that hit it.
+    exhausted: dict[str, str | None] = field(default_factory=dict)
     _streaks: dict[str, int] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def skips(self, job: RunJob) -> bool:
+        """True if `job` should not start: its model's quota is exhausted."""
+        with self._lock:
+            return job.spec.model is not None and job.spec.model in self.exhausted
 
     def record(self, outcome: RunOutcome) -> bool:
         """Count one stored outcome; True if this outcome trips the breaker."""
@@ -189,7 +199,10 @@ class CircuitBreaker:
         if model is None or outcome.status == "incomplete":
             return False
         with self._lock:
-            if outcome.status == "infra_error" and outcome.error_kind in OUTAGE_KINDS:
+            if outcome.status == "infra_error" and outcome.error_kind == "quota":
+                self.exhausted.setdefault(model, outcome.error)
+                return False
+            if outcome.status == "infra_error" and outcome.error_kind == "unavailable":
                 self._streaks[model] = self._streaks.get(model, 0) + 1
             else:
                 self._streaks[model] = 0
@@ -318,7 +331,8 @@ def run_jobs(
 
     Every job that starts is stored, including those left incomplete once the budget runs
     out. When the breaker trips, jobs not yet started are skipped and not stored (a resume
-    starts them); runs already in flight finish and are stored.
+    starts them); runs already in flight finish and are stored. Likewise, once a model's
+    quota is exhausted, that model's jobs not yet started are skipped.
 
     Each run has `run_timeout` seconds of wall-clock time. Adapters stop at the deadline on
     their own (request timeouts and retry waits are clipped to it); if a call ignores that and
@@ -399,6 +413,8 @@ def _run_jobs(
                     pending.clear()  # not started, not stored: a resume starts them
                     break
                 index, job = pending.popleft()
+                if breaker is not None and breaker.skips(job):
+                    continue  # its model's quota is exhausted: not stored, a resume starts it
                 item = _Running(job, time.monotonic())
                 running[index] = item
                 threading.Thread(

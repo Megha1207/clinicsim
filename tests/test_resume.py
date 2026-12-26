@@ -5,6 +5,7 @@ No API calls: provider errors are built by hand and models are fakes.
 
 from __future__ import annotations
 
+import shlex
 from pathlib import Path
 from typing import Any
 
@@ -189,6 +190,18 @@ def test_400_type_errors_are_never_retried(cls: type[openai.APIStatusError], cod
     assert calls.calls == 1 and slept == []
 
 
+@pytest.mark.parametrize(
+    "error",
+    [daily_quota(), status_error(openai.RateLimitError, 429, {"code": "insufficient_quota"})],
+)
+def test_an_exhausted_quota_is_never_retried(error: openai.APIStatusError) -> None:
+    # daily_quota() carries a short 21 s retry hint, but the quota is per day.
+    model, calls, slept = gemini(error, ok())
+    with pytest.raises(openai.RateLimitError):
+        model.complete("s", [UserText("x")], [])
+    assert calls.calls == 1 and slept == []
+
+
 # --- Error message hygiene -------------------------------------------------------------------
 
 
@@ -256,6 +269,7 @@ class Switchable:
 
     def __init__(self) -> None:
         self.error: Exception | None = None
+        self.errors: dict[str, Exception] = {}  # by provider/model-id, over `error`
         self.calls = 0
 
     def __call__(self, spec: str, **_: Any) -> Any:
@@ -264,8 +278,9 @@ class Switchable:
         class Model(FakeChatModel):
             def complete(self, *args: Any, **kwargs: Any) -> LLMResponse:
                 outer.calls += 1
-                if outer.error is not None:
-                    raise outer.error
+                error = outer.errors.get(spec, outer.error)
+                if error is not None:
+                    raise error
                 return super().complete(*args, **kwargs)
 
         submit = reply(ToolCall(name="submit_final", arguments=handoff()))
@@ -401,8 +416,8 @@ def outcome(model: str | None, status: str, kind: str | None = None) -> RunOutco
 
 def test_the_breaker_counts_consecutive_outages_per_model() -> None:
     breaker = CircuitBreaker(threshold=3)
-    for kind in ("unavailable", "quota"):
-        assert not breaker.record(outcome("fake/a", "infra_error", kind))
+    for _ in range(2):
+        assert not breaker.record(outcome("fake/a", "infra_error", "unavailable"))
     assert not breaker.record(outcome("fake/b", "infra_error", "unavailable"))  # other model
     assert not breaker.record(outcome(None, "completed"))  # scripted agents never count
     assert not breaker.record(outcome("fake/a", "incomplete", "budget"))  # neither way
@@ -417,7 +432,21 @@ def test_any_other_outcome_resets_the_count() -> None:
     breaker.record(outcome("fake/a", "infra_error", "rate_limit"))  # a passing 429
     breaker.record(outcome("fake/a", "infra_error", "unavailable"))
     breaker.record(outcome("fake/a", "completed"))
+    assert not breaker.record(outcome("fake/a", "infra_error", "unavailable"))
+    assert breaker.tripped is None
+
+
+def test_an_exhausted_quota_stops_only_its_model_at_once() -> None:
+    breaker = CircuitBreaker(threshold=3)
     assert not breaker.record(outcome("fake/a", "infra_error", "quota"))
+    assert breaker.tripped is None  # the experiment goes on...
+    assert breaker.exhausted == {"fake/a": "quota error"}
+    assert breaker.skips(outcome("fake/a", "completed").job)  # ...without fake/a
+    assert not breaker.skips(outcome("fake/b", "completed").job)
+    assert not breaker.skips(outcome(None, "completed").job)
+    # Runs of fake/a still in flight that fail the same way change nothing.
+    for _ in range(3):
+        assert not breaker.record(outcome("fake/a", "infra_error", "quota"))
     assert breaker.tripped is None
 
 
@@ -435,19 +464,19 @@ def test_the_breaker_stops_the_runner_before_every_run_is_spent(
 
 
 def test_a_paused_experiment_says_why_and_resumes_later(tmp_path: Path, models: Switchable) -> None:
-    models.error = daily_quota()
+    models.error = overloaded()
     result = experiment(tmp_path, "--k", "5", "--stop-after-outages", "2")
     assert result.exit_code == 3, result.output
     flat = " ".join(result.output.split())
     assert "Experiment 1 paused by the circuit breaker: fake/m failed 2 runs in a row" in flat
-    assert "429 with an exhausted quota" in flat and "PerDayPerProjectPerModel" in flat
+    assert "503 Service Unavailable" in flat
     assert "Rerun the same command later to resume" in flat
 
     experiments, runs = stored(tmp_path)
     assert experiments[0].status == "paused"
     assert len([r for r in runs if r.status == "infra_error"]) == 2  # not all five
     report = (tmp_path / "experiment-1.md").read_text()
-    assert "paused by the circuit breaker" in report
+    assert "paused**: circuit breaker: fake/m failed 2 runs in a row" in report
 
     models.error = None
     resumed = experiment(tmp_path, "--k", "5", "--stop-after-outages", "2")
@@ -457,3 +486,40 @@ def test_a_paused_experiment_says_why_and_resumes_later(tmp_path: Path, models: 
     assert experiments[0].status == "completed"
     current = [r for r in runs if r.superseded_by is None]
     assert len(current) == 10 and all(r.status == "completed" for r in current)
+
+
+def test_an_exhausted_quota_stops_that_models_runs_and_prints_the_resume_command(
+    tmp_path: Path, models: Switchable
+) -> None:
+    models.errors["fake/m"] = daily_quota()
+    args = ("--models", "fake/m,fake/n", "--k", "3")
+    result = experiment(tmp_path, *args, "--fresh")
+    assert result.exit_code == 3, result.output
+    flat = " ".join(result.output.split())
+    assert "Stopped fake/m: 429 with an exhausted quota" in flat and "PerDayPerProject" in flat
+    assert "Its 3 unfinished runs were stopped instead of failing one by one" in flat
+    assert "Experiment 1 paused with 3 runs not finished" in flat
+
+    experiments, runs = stored(tmp_path)
+    assert experiments[0].status == "paused"
+    assert "Stopped fake/m" in (experiments[0].stop_reason or "")
+    report = (tmp_path / "experiment-1.md").read_text()
+    assert "- Status: **paused**: Stopped fake/m: 429 with an exhausted quota" in report
+    by_model = [(r.model_id, r.status) for r in runs]
+    assert by_model.count(("m", "infra_error")) == 1  # one call, then fake/m stopped
+    assert by_model.count(("n", "completed")) == 3  # the other model carried on
+    assert models.calls == 4
+
+    # The printed command (minus --fresh) resumes the same experiment.
+    [command] = [line.strip() for line in result.output.splitlines() if "uv run" in line]
+    words = shlex.split(command)
+    assert words[:4] == ["uv", "run", "clinicsim", "experiment"] and "--fresh" not in words
+    assert "--models fake/m,fake/n" in command and "--no-judge" in command
+    models.errors.clear()
+    resumed = CliRunner().invoke(app, words[3:])
+    assert resumed.exit_code == 0, resumed.output
+    assert "Resuming experiment 1 (status paused" in resumed.output
+    experiments, runs = stored(tmp_path)
+    assert len(experiments) == 1 and experiments[0].status == "completed"
+    current = [r for r in runs if r.superseded_by is None]
+    assert len(current) == 9 and all(r.status == "completed" for r in current)

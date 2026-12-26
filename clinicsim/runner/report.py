@@ -98,10 +98,7 @@ def _evaluator_line(data: ReportData) -> str:
 
 def _status(exp: ExperimentRow) -> list[str]:
     if exp.status == "paused":
-        return [
-            f"- Status: **paused by the circuit breaker**: {exp.stop_reason}. Rerun the same "
-            "command to resume."
-        ]
+        return [f"- Status: **paused**: {exp.stop_reason}. Rerun the same command to resume."]
     if exp.status == "interrupted" and exp.stop_reason and "Ctrl+C" not in exp.stop_reason:
         return [f"- Status: **interrupted**: {exp.stop_reason}. Rerun the same command to resume."]
     if exp.status == "interrupted":

@@ -40,7 +40,8 @@ passes through the `--rpm` limiter, is reported as a progress event, and stops a
 deadline, and a retry-after hint is honoured however the server
 sends it (header or google.rpc.RetryInfo body). 5xx responses (e.g. a 503 "model is
 overloaded") are retried for about two minutes, since such outages often last that long;
-400-type errors other than 429 are never retried.
+400-type errors other than 429 are never retried, and neither is a 429 for an exhausted quota
+(a per-day limit, no credits, or a retry-after beyond MAX_RETRY_WAIT_SECONDS).
 """
 
 from __future__ import annotations
@@ -64,7 +65,7 @@ from clinicsim.llm.base import (
     UserText,
 )
 from clinicsim.llm.catalog import CATALOGS
-from clinicsim.llm.errors import MAX_RETRY_WAIT_SECONDS, describe_error
+from clinicsim.llm.errors import MAX_RETRY_WAIT_SECONDS, describe_error, is_exhausted_quota
 from clinicsim.llm.openai_model import parse_arguments
 from clinicsim.llm.pacing import RateLimiter, retry_after_seconds
 
@@ -253,6 +254,8 @@ class OpenAICompatChatModel:
                     + f": {exc}"
                 ) from exc
             except openai.RateLimitError as exc:
+                if is_exhausted_quota(exc):
+                    raise  # a daily quota or no credits: retrying within the run cannot help
                 wait = retry_after_seconds(exc)
                 if wait is None:
                     wait = BACKOFF_SECONDS * 2**rate_limited

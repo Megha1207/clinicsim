@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { useEffect } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { api } from '../api/client'
 import type { RunSetStats } from '../api/types'
@@ -6,6 +7,7 @@ import { PairedBarChart } from '../components/charts'
 import { Empty, ErrorBox, Loading } from '../components/QueryState'
 import { Badge } from '../components/Status'
 import { pct, score, seconds, usd } from '../lib/format'
+import { defaultComparison, isSimulatedModel } from '../lib/defaults'
 
 export function ComparePage() {
   const [search, setSearch] = useSearchParams()
@@ -31,6 +33,15 @@ export function ComparePage() {
 
   const models = options.data?.models ?? []
   const experiments = options.data?.experiments ?? []
+  const realModels = models.filter((m) => !isSimulatedModel(m))
+  const simulatedModels = models.filter(isSimulatedModel)
+
+  // With nothing chosen yet, start on two real models, so the first view is real data.
+  useEffect(() => {
+    if (search.get('a_model') || search.get('b_model') || !options.data) return
+    const pair = defaultComparison(options.data.models)
+    if (pair) setSearch({ a_model: pair[0], b_model: pair[1] }, { replace: true })
+  }, [options.data, search, setSearch])
   return (
     <div className="stack">
       <div className="page-head">
@@ -47,11 +58,22 @@ export function ComparePage() {
               Model
               <select value={side === 'a' ? a : b} onChange={(e) => set(`${side}_model`, e.target.value)}>
                 <option value="">Choose…</option>
-                {models.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
+                <optgroup label="Real models">
+                  {realModels.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </optgroup>
+                {simulatedModels.length ? (
+                  <optgroup label="Simulated (demo data)">
+                    {simulatedModels.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null}
               </select>
             </label>
             <label className="field">

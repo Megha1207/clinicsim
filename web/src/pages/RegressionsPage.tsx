@@ -1,10 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
+import { useEffect } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { api } from '../api/client'
 import type { RegressionRow } from '../api/types'
 import { Empty, ErrorBox, Loading } from '../components/QueryState'
 import { StatTile } from '../components/StatTile'
 import { ChangeBadge } from '../components/Status'
+import { defaultRegression } from '../lib/defaults'
 import { delta, pct, score } from '../lib/format'
 
 const MATCH = [
@@ -35,6 +37,15 @@ export function RegressionsPage() {
   }
 
   const experiments = options.data?.experiments ?? []
+
+  // With nothing chosen yet, start on the newest pair of comparable experiments.
+  useEffect(() => {
+    if (search.get('a_experiment_id') || search.get('b_experiment_id') || !options.data) return
+    const pair = defaultRegression(options.data.experiments)
+    if (pair) {
+      setSearch({ a_experiment_id: String(pair[0]), b_experiment_id: String(pair[1]) }, { replace: true })
+    }
+  }, [options.data, search, setSearch])
   const rows = (report.data?.rows ?? []).filter((r) => showAll || r.change !== 'unchanged')
   return (
     <div className="stack">

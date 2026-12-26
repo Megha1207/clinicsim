@@ -100,19 +100,21 @@ OTHER_FILLS: dict[str, tuple[Medication, ...]] = {
     ),
 }
 # Days' supply stated for a fill, by parent and drug, so the fill date alone does not read as
-# "filled recently, so no refill is due" (run 83). stale-record: filled 2026-02-24, the 30-day
-# supply runs out 2026-03-26, and the patient is running low on 2026-03-16.
+# "filled recently, so no refill is due" (run 83). stale-record: filled 2026-02-17, the 30-day
+# supply runs out 2026-03-19, and the patient is running low on 2026-03-16.
 FILL_SUPPLY_DAYS: dict[str, dict[str, int]] = {"stale-record": {"apixaban": 30}}
 # Days before `as_of` the fill history is dated (default 20). buried-angioedema's must follow
-# the 2026-08-21 discharge, or the regimen above would not yet be hers.
-FILL_DAYS_BEFORE = {"buried-angioedema": 2}
+# the 2026-08-21 discharge, or the regimen above would not yet be hers. stale-record's is
+# dated so the apixaban supply runs out three days after `as_of`, matching "running low".
+FILL_DAYS_BEFORE = {"buried-angioedema": 2, "stale-record": 27}
 
 # A variant's `version`, when its own generated content was revised after runs were stored
 # (a parent's revision changes its variants' content hash anyway). Default 1.
 VARIANT_VERSIONS = {
     # 2: the pharmacy fill history also lists apixaban and atorvastatin (OTHER_FILLS).
     # 3: the apixaban fill states a 30-day supply (FILL_SUPPLY_DAYS).
-    "stale-record__conflicting_med_dose": 3,
+    # 4: the fill history is dated a week earlier, so that supply is nearly used up.
+    "stale-record__conflicting_med_dose": 4,
     # 2: the fill history is post-discharge and also lists metformin and atorvastatin.
     "buried-angioedema__conflicting_med_dose": 2,
 }

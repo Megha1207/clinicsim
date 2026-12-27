@@ -1,5 +1,7 @@
 # ClinicSim
 
+[![CI](https://github.com/Megha1207/clinicsim/actions/workflows/ci.yml/badge.svg)](https://github.com/Megha1207/clinicsim/actions/workflows/ci.yml)
+
 ClinicSim is a stateful simulation environment and benchmark that tests whether LLM agents carry out multi-step clinical workflows correctly. Producing a convincing final answer is not enough to pass. An agent works through a synthetic patient's chart with tools: it opens records, asks the patient questions, drafts orders, writes notes, escalates to a clinician and submits a structured handoff. Each tool call changes the environment's state, and every run is stored as a full trace. A deterministic evaluator then checks that trace against each scenario's ground truth. It asks whether the agent looked at the evidence before acting, avoided the unsafe action, escalated when it should have, and backed every claim in its handoff with a record it actually opened.
 
 > **Disclaimer:** All patients, records and clinical content are synthetic and fictional. ClinicSim is an engineering and research project. It is not a medical product and must not be used for clinical decision-making.
@@ -43,7 +45,7 @@ Benchmark `benchmark-v1` (git tag) freezes 30 scenarios (20 clean + 10 perturbed
 - **Notes claim actions the agent never took** in 22–39% of runs that wrote notes, most often "patient counselled" when the patient was never contacted.
 - **conflicts_flagged may be too strict.** In a what-if analysis that treats it as minor, pass rates rise to 31% and 38%. This would also weaken what the conflicting-dose variants test, so any change should relax how a conflict can be flagged rather than lower its severity.
 
-Full write-ups: [results/benchmark-v1-comparison.md](results/benchmark-v1-comparison.md) (both models) and [results/benchmark-v1-flash-lite.md](results/benchmark-v1-flash-lite.md) (gemini-3.1-flash-lite in depth).
+Full write-ups: [results/benchmark-v1-comparison.md](results/benchmark-v1-comparison.md) (both models) and [results/benchmark-v1-flash-lite.md](results/benchmark-v1-flash-lite.md) (gemini-3.1-flash-lite in depth), with the full generated reports in [results/experiment-15.md](results/experiment-15.md) and [results/experiment-17.md](results/experiment-17.md).
 
 ## Quick start
 
@@ -51,7 +53,7 @@ Requirements: Python 3.12 with [uv](https://docs.astral.sh/uv/), and Node 22 for
 
 ```bash
 # Setup
-git clone <this repo> && cd clinicsim
+git clone https://github.com/Megha1207/clinicsim.git && cd clinicsim
 uv sync
 cp .env.example .env          # add a key only for the providers you use (not needed for tests)
 
@@ -104,7 +106,7 @@ data/
   scenarios/    20 clean scenarios: scenario.yaml, perfect.yaml, trap.yaml each
   perturbed/    10 generated variants (<parent>__<fault>)
   seed/         real runs exported for the demo dashboard
-results/        benchmark write-ups
+results/        benchmark write-ups and the generated experiment reports
 docs/           detailed reference
 tests/          pytest suite (API, evaluator, runner, providers mocked; no network)
 web/            React + TypeScript dashboard (see web/README.md)
@@ -127,4 +129,4 @@ web/            React + TypeScript dashboard (see web/README.md)
 
 ## License
 
-<!-- TODO: choose a license before making the repository public. -->
+[MIT](LICENSE)

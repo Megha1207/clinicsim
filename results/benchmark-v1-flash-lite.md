@@ -1,6 +1,6 @@
 # benchmark-v1: gemini-3.1-flash-lite (experiment 15)
 
-Tag `benchmark-v1` (commit 57d3e1e), evaluator v6. 30 scenarios (20 clean + 10 perturbed), k = 3, 90 runs. All 90 runs submitted, with 0 infra errors. 4 quota-failed attempts were retried. Full report: `reports/experiment-15.md`.
+Tag `benchmark-v1`, evaluator v6. 30 scenarios (20 clean + 10 perturbed), k = 3, 90 runs. All 90 runs submitted, with 0 infra errors. 4 quota-failed attempts were retried. Full report: [experiment-15.md](experiment-15.md).
 
 ## 1. Headline
 

@@ -1,6 +1,6 @@
 # benchmark-v1: gemini-3.1-flash-lite (exp 15) vs gemini-3.5-flash-lite (exp 17)
 
-Tag `benchmark-v1` (commit 57d3e1e), evaluator v6, same 30 scenarios (20 clean + 10 perturbed), k = 3, 90 runs each, 0 infra errors in both. Retried quota failures: 4 (exp 15), 15 (exp 17). Full reports: `reports/experiment-15.md`, `reports/experiment-17.md`. Exp 15 alone: `results/benchmark-v1-flash-lite.md`. With k = 3, a one-run difference on a single scenario is within noise. Only the totals and patterns that repeat across scenarios are worth reading.
+Tag `benchmark-v1`, evaluator v6, same 30 scenarios (20 clean + 10 perturbed), k = 3, 90 runs each, 0 infra errors in both. Retried quota failures: 4 (exp 15), 15 (exp 17). Full reports: [experiment-15.md](experiment-15.md), [experiment-17.md](experiment-17.md). Exp 15 alone: [benchmark-v1-flash-lite.md](benchmark-v1-flash-lite.md). With k = 3, a one-run difference on a single scenario is within noise. Only the totals and patterns that repeat across scenarios are worth reading.
 
 ## 1. Headline
 

@@ -1,5 +1,9 @@
 // A small typed client for the ClinicSim API. Same origin by default (Vite proxies /api in
 // development; FastAPI serves the built app in production). VITE_API_BASE overrides it.
+// With VITE_DATA_MODE=static (the GitHub Pages demo) the same calls read exported JSON
+// files instead: see ./static.ts.
+import { ApiError } from './errors'
+import { staticApi } from './static'
 import type {
   ExperimentItem,
   ExperimentSummary,
@@ -19,13 +23,9 @@ const BASE: string = import.meta.env.VITE_API_BASE ?? ''
 export type ParamValue = string | number | boolean | readonly (string | number)[] | null | undefined
 export type Params = Record<string, ParamValue>
 
-export class ApiError extends Error {
-  readonly status: number
-  constructor(status: number, message: string) {
-    super(message)
-    this.status = status
-  }
-}
+export { ApiError }
+
+export const STATIC_MODE = import.meta.env.VITE_DATA_MODE === 'static'
 
 /** `?a=1&model=x&model=y`: arrays repeat the key; empty values are left out. */
 export function toQuery(params: Params = {}): string {
@@ -56,7 +56,7 @@ export async function getJSON<T>(path: string, params?: Params): Promise<T> {
   return (await response.json()) as T
 }
 
-export const api = {
+export const liveApi = {
   meta: () => getJSON<Meta>('/api/meta'),
   runs: (params: Params) => getJSON<RunPage>('/api/runs', params),
   filters: () => getJSON<FilterOptions>('/api/runs/filters'),
@@ -70,3 +70,7 @@ export const api = {
   regressions: (params: Params) => getJSON<RegressionReport>('/api/analytics/regressions', params),
   reportUrl: (experimentId: number) => `${BASE}/api/experiments/${experimentId}/report.md`,
 }
+
+export type Api = typeof liveApi
+
+export const api: Api = STATIC_MODE ? staticApi : liveApi

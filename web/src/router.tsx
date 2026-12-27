@@ -25,4 +25,7 @@ export const routes = [
   },
 ]
 
-export const router = createBrowserRouter(routes)
+// Under a sub-path on GitHub Pages (VITE_BASE=/clinicsim/), routes live below it.
+const basename = import.meta.env.BASE_URL.replace(/\/$/, '') || undefined
+
+export const router = createBrowserRouter(routes, { basename })

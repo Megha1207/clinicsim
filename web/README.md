@@ -11,7 +11,12 @@ npm run dev                  # http://localhost:5173, /api proxied to :8000
 npm test                     # vitest
 npm run lint && npm run typecheck
 npm run gen:api              # after changing an API response: refresh openapi.json and types
+npm run build:demo           # the static GitHub Pages demo: reads public/demo-data/, no API
 ```
+
+The static demo (`VITE_DATA_MODE=static`, see `src/api/static.ts`) reads the JSON that
+`uv run clinicsim export-static` writes to `public/demo-data/`. To try it locally, run
+`VITE_DATA_MODE=static npm run dev`. Details are in docs/reference.md under "Static demo".
 
 Types in `src/api/schema.d.ts` are generated from `openapi.json`, which a Python test keeps
 identical to the live API schema.

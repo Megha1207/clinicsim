@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { NavLink, Outlet } from 'react-router'
-import { api } from '../api/client'
+import { api, STATIC_MODE } from '../api/client'
 
 const NAV = [
   { to: '/', label: 'Runs', end: true },
@@ -32,6 +32,13 @@ export function Layout() {
           </span>
         ) : null}
       </header>
+      {STATIC_MODE ? (
+        <div className="banner" role="note">
+          Read-only demo: real free-tier runs from the benchmark-v1 experiments, exported to static
+          files. Filters and charts are computed in your browser; nothing here calls a model.{' '}
+          <a href="https://github.com/Megha1207/clinicsim">Run ClinicSim yourself</a>.
+        </div>
+      ) : null}
       {meta.data?.demo ? (
         <div className="banner" role="note">
           Demo data. Runs marked <span className="tag">simulated</span> come from made-up{' '}

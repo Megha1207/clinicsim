@@ -407,6 +407,37 @@ It only reads stored results; it never starts a run or calls a model. For demo d
 `uv run clinicsim seed --db sqlite:///demo.db` and pass `--db sqlite:///demo.db` to `serve`.
 For development, `uv run clinicsim serve` (API on :8000) and `cd web && npm run dev` (:5173).
 
+### Static demo (GitHub Pages)
+
+The live demo at https://megha1207.github.io/clinicsim/ is the same dashboard with no API.
+With `VITE_DATA_MODE=static` the client (`web/src/api/static.ts`) reads JSON exported into
+`web/public/demo-data/` (committed) instead of calling `/api`:
+
+```bash
+uv run clinicsim export-static --experiment-id 15 --experiment-id 17   # writes web/public/demo-data/
+(cd web && npm run build:demo)                                          # dist/ for /clinicsim/
+```
+
+`export-static` builds each response with the functions the API routes use, restricted to
+the chosen experiments: filter options, experiments, scenarios, every run's facts and
+detail (trace, evaluation, claims), every failed check, each experiment's summary and
+report, and every comparison and regression report the Compare and Regressions pages can
+request (keyed by query). The runs list, its overview charts and the failure explorer are
+filtered, aggregated and paged in the browser. Their aggregates follow the Python code
+exactly, rounding included, and a test checks them against the exported comparisons.
+Before writing, the export is checked for secrets: key-shaped strings, the values of the
+API keys in the environment, and local paths. It is also checked for size (2 MB per file,
+30 MB in total). If either check fails, nothing is written. The export for experiments 15
+and 17 is 267 files and 6.8 MB.
+
+`npm run build:demo` sets the base path to `/clinicsim/` and copies `index.html` to
+`404.html`. GitHub Pages serves that file for any path it has no file for, so a deep link
+such as `/clinicsim/runs/120` still loads the app, which then routes it. (Pages still
+answers such a path with HTTP status 404, which browsers ignore here.) The workflow
+`.github/workflows/pages.yml` builds and deploys on every push to `main`. It does not
+re-export, because the database is not in the repo: rerun `export-static` and commit after
+the data changes. A normal `npm run build` leaves `demo-data/` out of `dist/`.
+
 Pages: **Runs** (filters, charts of pass rate, latency and cost by model), a **trace viewer**
 for each run (every model call with the tool calls it produced, latency, tokens, cost,
 retries and errors; failed checks link to the steps they cite; partial traces of failed

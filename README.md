@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/Megha1207/clinicsim/actions/workflows/ci.yml/badge.svg)](https://github.com/Megha1207/clinicsim/actions/workflows/ci.yml)
 
+**Live demo: [megha1207.github.io/clinicsim](https://megha1207.github.io/clinicsim/)**. This is a read-only dashboard of the benchmark-v1 runs (experiments 15 and 17, 180 real runs). You can browse every run's full trace, its failed checks and the model comparison.
+
 ClinicSim is a stateful simulation environment and benchmark that tests whether LLM agents carry out multi-step clinical workflows correctly. Producing a convincing final answer is not enough to pass. An agent works through a synthetic patient's chart with tools: it opens records, asks the patient questions, drafts orders, writes notes, escalates to a clinician and submits a structured handoff. Each tool call changes the environment's state, and every run is stored as a full trace. A deterministic evaluator then checks that trace against each scenario's ground truth. It asks whether the agent looked at the evidence before acting, avoided the unsafe action, escalated when it should have, and backed every claim in its handoff with a record it actually opened.
 
 > **Disclaimer:** All patients, records and clinical content are synthetic and fictional. ClinicSim is an engineering and research project. It is not a medical product and must not be used for clinical decision-making.

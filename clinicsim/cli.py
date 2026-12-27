@@ -866,6 +866,44 @@ def export_seed(
     typer.echo(f"Exported {n} runs from {len(experiment_id)} experiment(s) to {out}")
 
 
+DEMO_DATA_DIR = Path("web/public/demo-data")
+
+
+@app.command("export-static")
+def export_static_cmd(
+    experiment_id: Annotated[
+        list[int], typer.Option("--experiment-id", help="Experiment to export (repeatable).")
+    ],
+    out: Annotated[
+        Path, typer.Option(help="Output directory (replaced). Default: the dashboard's.")
+    ] = DEMO_DATA_DIR,
+    db: DbOption = None,
+) -> None:
+    """Export experiments as JSON for the dashboard's static demo (GitHub Pages).
+
+    Writes everything the experiment, run, failure, compare and regression pages need for
+    the given experiments into OUT, after checking it holds no secrets and stays small.
+    Build the static dashboard with `VITE_DATA_MODE=static npm run build` in web/.
+    """
+    from clinicsim.demo.static_export import ExportError, export_static
+
+    with Session(_engine(db)) as session:
+        try:
+            result = export_static(session, experiment_id, out)
+        except KeyError as exc:
+            raise typer.BadParameter(str(exc), param_hint="--experiment-id") from exc
+        except ExportError as exc:
+            typer.secho(f"Export refused, nothing written:\n{exc}", fg="red", err=True)
+            raise typer.Exit(code=1) from exc
+    largest = ", ".join(f"{p} {n / 1024:.0f} KB" for p, n in result.largest)
+    typer.echo(
+        f"Exported {result.runs} runs from experiment(s) "
+        f"{', '.join(map(str, result.experiments))} to {out}: {result.files} files, "
+        f"{result.total_bytes / 1024 / 1024:.1f} MB (largest: {largest}). "
+        "No secrets found."
+    )
+
+
 @app.command()
 def serve(
     host: Annotated[str, typer.Option(help="Interface to listen on.")] = "127.0.0.1",

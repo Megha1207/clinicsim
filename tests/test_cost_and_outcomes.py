@@ -12,7 +12,6 @@ from typing import Any
 import openai
 import pytest
 from sqlmodel import Session
-from typer.testing import CliRunner
 
 from clinicsim import cli
 from clinicsim.agents import AgentSpec, agent_specs, registry
@@ -28,6 +27,7 @@ from clinicsim.runner.report import load_report_data, render_report
 from clinicsim.scenarios import load_all
 from clinicsim.storage import list_runs, make_engine
 from clinicsim.storage.tables import ExperimentRow
+from tests.cli_helpers import invoke
 from tests.fakes import handoff
 
 from .fakes import FakeChatModel, reply
@@ -65,13 +65,6 @@ def submit_only(model_id: str = "m", usage: int = 100) -> FakeChatModel:
         usage=TokenUsage(input_tokens=usage, output_tokens=usage),
     )
     return FakeChatModel([big], model_id)
-
-
-def invoke(*args: str) -> Any:
-    result = CliRunner().invoke(cli.app, list(args))
-    # Error messages are drawn in a box and wrapped; flatten them for matching.
-    result.flat = " ".join(result.output.replace("│", " ").split())
-    return result
 
 
 # --- Price table and estimates ---------------------------------------------------------------

@@ -14,9 +14,7 @@ import httpx2
 import openai
 import pytest
 from openai.types.chat import ChatCompletion
-from typer.testing import CliRunner
 
-from clinicsim import cli
 from clinicsim.agents import AgentSpec, registry
 from clinicsim.core import ToolCall
 from clinicsim.core.tools import tool_schemas
@@ -48,6 +46,7 @@ from clinicsim.llm.openai_compat_model import (
 from clinicsim.llm.pacing import RateLimitedChatModel, RateLimiter, retry_after_seconds
 from clinicsim.runner.estimate import describe, estimate, total_cost
 from clinicsim.scenarios import load_all
+from tests.cli_helpers import invoke
 
 from .fakes import FakeChatModel, reply
 
@@ -548,12 +547,6 @@ def test_a_zero_cap_allows_free_tier_spend_only() -> None:
 
 
 # --- CLI and report --------------------------------------------------------------------------
-
-
-def invoke(*args: str) -> Any:
-    result = CliRunner().invoke(cli.app, list(args))
-    result.flat = " ".join(result.output.replace("│", " ").split())  # type: ignore[attr-defined]
-    return result
 
 
 def test_dry_run_with_free_tier_and_rpm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

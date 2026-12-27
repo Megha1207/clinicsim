@@ -12,9 +12,7 @@ import httpx2
 import openai
 import pytest
 from sqlmodel import Session
-from typer.testing import CliRunner
 
-from clinicsim import cli
 from clinicsim.agents import AgentSpec, registry
 from clinicsim.core import ToolCall
 from clinicsim.core.tools import tool_schemas
@@ -38,6 +36,7 @@ from clinicsim.runner.estimate import describe, estimate
 from clinicsim.runner.experiment import CircuitBreaker, plan_jobs, run_jobs
 from clinicsim.scenarios import load_all
 from clinicsim.storage import list_runs, make_engine
+from tests.cli_helpers import invoke
 from tests.fakes import handoff
 
 from .fakes import FakeChatModel, reply
@@ -85,12 +84,6 @@ def refused() -> Exception:
     return openai.APIConnectionError(
         message="Connection error.", request=httpx2.Request("POST", OLLAMA.base_url)
     )
-
-
-def invoke(*args: str) -> Any:
-    result = CliRunner().invoke(cli.app, list(args))
-    result.flat = " ".join(result.output.replace("│", " ").split())  # type: ignore[attr-defined]
-    return result
 
 
 # --- Model specs -----------------------------------------------------------------------------

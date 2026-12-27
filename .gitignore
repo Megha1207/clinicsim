@@ -10,3 +10,6 @@ dist/
 .DS_Store
 reports/
 backups/
+
+# Claude Code personal settings
+.claude/settings.local.json
